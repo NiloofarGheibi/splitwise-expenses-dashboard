@@ -768,14 +768,15 @@ dialog[open] {
 .draggableRow.dragging .dragHandle {
   cursor: grabbing;
 }
-.draggableRow.dragging {
+.draggableRow.dragging,
+.compareTable tr.draggableRow.dragging td:first-child {
   opacity: 0.45;
   background: #1f1f25;
 }
-.breakdown tr.dropBefore td {
+tr.dropBefore td {
   box-shadow: inset 0 2px 0 0 #ffffff;
 }
-.breakdown tr.dropAfter td {
+tr.dropAfter td {
   box-shadow: inset 0 -2px 0 0 #ffffff;
 }
 .comparePanel {

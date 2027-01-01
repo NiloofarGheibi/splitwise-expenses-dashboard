@@ -145,7 +145,9 @@ function orderByCategory(items, fallbackSort) {
 function orderDeltas(deltas) {
   return orderByCategory(deltas, (a, b) => b.now - a.now);
 }
-function reorderCategory(source, target, after, ordered) {
+const dragGrip =
+  '<span class="dragHandle" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="3.5" cy="3" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="13" r="1.2"/><circle cx="8.5" cy="13" r="1.2"/></svg></span>';
+function reorderCategory(source, target, after, ordered, refresh = overview) {
   if (!source || !target || source === target) return;
   const list = ordered.map((d) => d.category);
   const from = list.indexOf(source);
@@ -159,10 +161,9 @@ function reorderCategory(source, target, after, ordered) {
   list.splice(to, 0, source);
   categoryOrder = [...list, ...hidden];
   saveOrder();
-  overview();
+  refresh();
 }
-function bindCategoryDrag(ordered) {
-  const tbody = $('review').querySelector('.breakdown tbody');
+function bindCategoryDrag(ordered, tbody = $('review').querySelector('.breakdown tbody'), refresh = overview) {
   if (!tbody || ordered.length < 2) return;
   let dragged = null;
   const clearMarks = () => {
@@ -201,7 +202,7 @@ function bindCategoryDrag(ordered) {
     const source = dragged;
     dragged = null;
     clearMarks();
-    reorderCategory(source, target, after, ordered);
+    reorderCategory(source, target, after, ordered, refresh);
   });
   tbody.addEventListener('dragend', () => {
     dragged = null;
@@ -423,9 +424,7 @@ function overview() {
     ordered
       .map((d) => {
         const active = categories.includes(d.category);
-        const grip = draggable
-          ? '<span class="dragHandle" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="3.5" cy="3" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="13" r="1.2"/><circle cx="8.5" cy="13" r="1.2"/></svg></span>'
-          : '';
+        const grip = draggable ? dragGrip : '';
         return `<tr class="${active ? 'active' : ''}${draggable ? ' draggableRow' : ''}"${draggable ? ` draggable="true" data-row-cat="${h(d.category)}"` : ''}><td><div class="catCell">${grip}<button class="link${active ? ' catActive' : ''}" data-cat="${h(d.category)}" aria-pressed="${active}" title="${active ? 'Click to remove ' + h(d.category) + ' filter' : 'View transactions in ' + h(d.category)}">${h(d.category)}${active ? ' <span class="catClear" aria-hidden="true">×</span>' : ''}</button></div></td><td class="barcell">${bar(d.now, max)}</td>
     <td class="num"><strong>${amount(d.now)}</strong></td><td class="num">${priorMonths.length ? amount(d.then) : '—'}</td>
     <td class="num">${comparable ? signed(d.diff) : '—'}</td><td class="num">${delta(d.now, d.then, comparable)}</td></tr>`;
@@ -596,6 +595,7 @@ function compareView() {
     </div>`;
 
     const showSpan = multi.years.length >= 2;
+    const compareDraggable = orderedSeries.length > 1;
     const head = [
       'Category',
       ...multi.years.map((y) => '#' + y),
@@ -604,6 +604,7 @@ function compareView() {
     const bodyRows = orderedSeries
       .map((s) => {
         const focused = compareFocus === s.category;
+        const grip = compareDraggable ? dragGrip : '';
         const cells = s.values
           .map(
             (v, i) =>
@@ -613,7 +614,7 @@ function compareView() {
         const spanCells = showSpan
           ? `<td>${spark(s.values)}</td><td class="num">${delta(s.last, s.first, multi.comparable)}${compareShowYoY && multi.comparable ? `<small>${signed(s.diff)}</small>` : ''}</td>`
           : '';
-        return `<tr class="${focused ? 'active' : ''}" data-focus-row="${h(s.category)}"><td><button class="link${focused ? ' catActive' : ''}" data-focus-cat="${h(s.category)}" aria-pressed="${focused}" title="${focused ? 'Click to show total' : 'Spotlight ' + h(s.category) + ' above'}">${h(s.category)}</button></td>${cells}${spanCells}</tr>`;
+        return `<tr class="${focused ? 'active' : ''}${compareDraggable ? ' draggableRow' : ''}"${compareDraggable ? ` draggable="true" data-row-cat="${h(s.category)}"` : ''} data-focus-row="${h(s.category)}"><td><div class="catCell">${grip}<button class="link${focused ? ' catActive' : ''}" data-focus-cat="${h(s.category)}" aria-pressed="${focused}" title="${focused ? 'Click to show total' : 'Spotlight ' + h(s.category) + ' above'}">${h(s.category)}</button></div></td>${cells}${spanCells}</tr>`;
       })
       .join('');
     const totalCells = multi.totals
@@ -666,7 +667,8 @@ function compareView() {
       compareView();
     };
   const compareBody = $('compare').querySelector('.compareTable tbody');
-  if (compareBody)
+  if (compareBody) {
+    bindCategoryDrag(orderedSeries, compareBody, compareView);
     compareBody.onclick = (e) => {
       if (e.target.closest('button')) return;
       const tr = e.target.closest('tr[data-focus-row]');
@@ -675,6 +677,7 @@ function compareView() {
       compareFocus = compareFocus === cat ? '' : cat;
       compareView();
     };
+  }
 }
 
 let listed = [];
