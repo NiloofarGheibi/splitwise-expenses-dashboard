@@ -1,0 +1,7 @@
+# Local expense exports, backups and private configuration
+*.csv
+*splitwise-backup*.json
+.env
+.env.*
+node_modules/
+.DS_Store
