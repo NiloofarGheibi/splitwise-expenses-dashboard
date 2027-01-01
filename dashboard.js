@@ -106,6 +106,7 @@ let focusYear,
   excluded = new Set();
 let prices = null,
   basket = null,
+  showAllBasket = false,
   byRow = false,
   undo = [],
   pending = null,
@@ -838,33 +839,70 @@ function filters() {
   };
 }
 
+function syncInvestPresets() {
+  for (const btn of document.querySelectorAll('[data-set-input]')) {
+    const input = $(btn.dataset.setInput);
+    const active = input && Number(input.value) === Number(btn.dataset.val);
+    btn.classList.toggle('active', Boolean(active));
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+}
 function investment() {
-  const names = L.unique(visible.map((r) => r.category));
+  const byCat = [...L.group(visible, (r) => r.category)]
+    .map(([name, items]) => ({ name, cents: L.sum(items) }))
+    .sort((a, b) => b.cents - a.cents);
+  const names = byCat.map((c) => c.name);
+  const discretionary = names.filter((n) => /dining|entertainment|shopping|restaurant|travel|taxi|delivery/i.test(n));
   if (basket === null) {
-    const defaults = names.filter((n) => /dining|entertainment|shopping|restaurant/i.test(n));
-    basket = new Set(categories.length ? names : defaults);
+    basket = new Set(categories.length ? names : discretionary.length ? discretionary : names.slice(0, 3));
   }
   const selectedRows = visible.filter((r) => selected.has(r));
+  const compactSum = (cents) =>
+    new Intl.NumberFormat('en-IE', {
+      style: 'currency',
+      currency: $('currency').value || 'EUR',
+      notation: Math.abs(cents) >= 100000 ? 'compact' : 'standard',
+      maximumFractionDigits: Math.abs(cents) >= 100000 ? 1 : 0,
+    }).format(cents / 100);
+  const shown = showAllBasket
+    ? byCat
+    : byCat.filter((c, i) => i < 8 || basket.has(c.name));
+  const hiddenCount = byCat.length - shown.length;
+  const allSelected = names.length > 0 && names.every((n) => basket.has(n));
+  const discSelected =
+    discretionary.length > 0 &&
+    basket.size === discretionary.length &&
+    discretionary.every((n) => basket.has(n));
+
   $('choices').innerHTML = byRow
     ? `<div class="hint"><div class="line"><strong>${plural(selectedRows.length, 'selected expense')}</strong><button class="link" data-action="basket">Choose categories instead</button></div>
       ${selectedRows
         .slice(0, 6)
         .map((r) => `<div>${r.date} · ${h(r.description)} · ${amount(r.cents)}</div>`)
         .join('')}${selectedRows.length > 6 ? 'And ' + (selectedRows.length - 6) + ' more' : ''}</div>`
-    : `<div class="line"><strong>Categories to invest</strong><button class="link" data-action="every">${basket.size === names.length ? 'Clear all' : 'Select all'}</button></div>
-    <div class="tags">${names.map((name, i) => `<label class="check"><input type="checkbox" data-basket="${i}" ${basket.has(name) ? 'checked' : ''}>${h(name)}</label>`).join('')}</div>`;
-  for (const checkbox of $('choices').querySelectorAll('input'))
-    checkbox.onchange = () => {
-      const name = names[checkbox.dataset.basket];
-      checkbox.checked ? basket.add(name) : basket.delete(name);
-      $('choices').querySelector('button').textContent =
-        basket.size === names.length ? 'Clear all' : 'Select all';
-      calculate();
-    };
+    : `<div class="line choicesHead">
+      <div><strong>Categories to redirect</strong><span class="note"> · ${basket.size} of ${names.length} selected</span></div>
+      <div class="presets" role="group" aria-label="Category presets">
+        ${discretionary.length ? `<button type="button" class="presetBtn${discSelected ? ' active' : ''}" data-action="discretionary">Discretionary</button>` : ''}
+        <button type="button" class="presetBtn${allSelected ? ' active' : ''}" data-action="every">${allSelected ? 'Clear all' : 'All'}</button>
+        ${basket.size && !allSelected ? '<button type="button" class="presetBtn" data-action="clearBasket">Clear</button>' : ''}
+      </div>
+    </div>
+    <div class="catPills">
+      ${shown
+        .map((c) => {
+          const on = basket.has(c.name);
+          return `<button type="button" class="catPill${on ? ' selected' : ''}" data-toggle-basket="${h(c.name)}" aria-pressed="${on}"><span>${h(c.name)}</span><small>${compactSum(c.cents)}</small></button>`;
+        })
+        .join('')}
+      ${hiddenCount > 0 ? `<button type="button" class="catPill morePill" data-action="toggleMoreBasket">+${hiddenCount} more</button>` : showAllBasket && byCat.length > 8 ? '<button type="button" class="catPill morePill" data-action="toggleMoreBasket">Show fewer</button>' : ''}
+    </div>`;
   $('priceLabel').textContent = 'Daily prices in ' + scope.currency;
+  syncInvestPresets();
   calculate();
 }
 function calculate() {
+  syncInvestPresets();
   const historical = $('mode').value === 'quotes';
   $('priceControls').hidden = $('quoteHelp').hidden = !historical;
   const items = visible.filter((r) => (byRow ? selected.has(r) : basket.has(r.category)));
@@ -872,30 +910,115 @@ function calculate() {
   const share = value('share'),
     rate = value('rate'),
     horizon = value('horizon');
-  const scopeText = `<p>${plural(items.length, 'expense')} · ${amount(L.sum(items))} in full bills · ${scope.year || 'All years'}</p>`;
+  const fullBills = L.sum(items);
   try {
-    if (!items.length) throw Error('Select expenses or categories to see a projection.');
+    if (!items.length) throw Error('Select one or more categories below to model an ETF projection.');
     if (historical && !prices)
-      throw Error('Choose a price file in ' + scope.currency + ' to calculate the historical result.');
+      throw Error('Choose a daily price CSV in ' + scope.currency + ' below to calculate the historical result.');
     const today = new Date().toLocaleDateString('sv-SE');
     const s = L.scenario(items, { share, rate, horizon, today, prices: historical ? prices : null });
-    const yearly = [...L.group(s.entries, (r) => r.year)].map(([year, entries]) => {
+    const endValue = horizon > 0 ? s.future : s.value;
+    const totalGain = endValue - s.paid;
+    const gainPct = s.paid > 0 ? ((totalGain * 100) / s.paid).toFixed(1) : null;
+    const endYear = Number(s.end.slice(0, 4)) + horizon;
+
+    // Build Trade Republic style cumulative growth curve (contributions vs projected ETF value)
+    const byYear = [...L.group(s.entries, (r) => r.year)].sort(([a], [b]) => a.localeCompare(b));
+    const curvePoints = [];
+    let cumPaid = 0,
+      cumVal = 0;
+    for (const [yr, entries] of byYear) {
+      cumPaid += entries.reduce((a, b) => a + b.amount, 0);
+      cumVal += entries.reduce((a, b) => a + b.value, 0);
+      curvePoints.push({ label: yr, paid: cumPaid, val: cumVal });
+    }
+    if (horizon > 0 && curvePoints.length) {
+      const steps = Math.min(horizon, 10);
+      const baseYr = Number(s.end.slice(0, 4));
+      for (let step = 1; step <= steps; step++) {
+        const yrsAhead = (horizon * step) / steps;
+        curvePoints.push({
+          label: String(Math.round(baseYr + yrsAhead)),
+          paid: s.paid,
+          val: s.value * Math.pow(1 + rate / 100, yrsAhead),
+        });
+      }
+    }
+    const growthSvg = (() => {
+      if (curvePoints.length < 2) return '';
+      const W = 560,
+        H = 148,
+        padX = 10,
+        padY = 16;
+      const maxV = Math.max(100, ...curvePoints.flatMap((p) => [p.val, p.paid]));
+      const xOf = (i) => padX + (i * (W - padX * 2)) / (curvePoints.length - 1);
+      const yOf = (v) => padY + (1 - Math.max(0, v) / maxV) * (H - padY * 2 - 14);
+      const valPts = curvePoints.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.val).toFixed(1)}`);
+      const paidPts = curvePoints.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.paid).toFixed(1)}`);
+      const baseY = H - padY - 14;
+      const area = `M ${xOf(0).toFixed(1)},${baseY} L ${valPts.join(' L ')} L ${xOf(curvePoints.length - 1).toFixed(1)},${baseY} Z`;
+      const endX = xOf(curvePoints.length - 1).toFixed(1);
+      const endY = yOf(curvePoints.at(-1).val).toFixed(1);
+      const todayIdx = byYear.length - 1;
+      const todayX = xOf(todayIdx).toFixed(1);
+      const labelIdx = [0, ...(horizon > 0 && todayIdx > 0 && todayIdx < curvePoints.length - 1 ? [todayIdx] : []), curvePoints.length - 1];
+      const xLabels = [...new Set(labelIdx)]
+        .map((idx, n, arr) => {
+          const anchor = n === 0 ? 'start' : n === arr.length - 1 ? 'end' : 'middle';
+          const text = idx === todayIdx && horizon > 0 ? `${curvePoints[idx].label} (today)` : curvePoints[idx].label;
+          return `<text x="${xOf(idx).toFixed(1)}" y="${H - 2}" text-anchor="${anchor}" fill="#7c7c85" font-size="10.5">${h(text)}</text>`;
+        })
+        .join('');
+      return `<svg viewBox="0 0 ${W} ${H}" class="etfSvg" role="img" aria-label="Projected ETF value versus total contributed">
+        <defs><linearGradient id="etfFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>
+        ${horizon > 0 && todayIdx > 0 ? `<line x1="${todayX}" y1="${padY}" x2="${todayX}" y2="${baseY}" stroke="#2b2b33" stroke-dasharray="3 3" stroke-width="1" />` : ''}
+        <path d="${area}" fill="url(#etfFill)" />
+        <polyline points="${paidPts.join(' ')}" fill="none" stroke="#52525b" stroke-dasharray="4 4" stroke-width="1.6" />
+        <polyline points="${valPts.join(' ')}" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" />
+        <circle cx="${endX}" cy="${endY}" r="4.2" fill="#ffffff" />
+        ${xLabels}
+      </svg>
+      <div class="line etfLegend">
+        <div class="legend"><span class="etfLegPaid">Contributed</span><span class="etfLegVal">Projected ETF value</span></div>
+        <span class="note">${historical ? 'Based on your price file' : `Illustrative ${rate}%/yr constant return`}</span>
+      </div>`;
+    })();
+
+    const yearly = byYear.map(([year, entries]) => {
       const paid = entries.reduce((a, b) => a + b.amount, 0),
         now = entries.reduce((a, b) => a + b.value, 0);
-      return `<tr><td>${year}</td><td class="num">${amount(paid)}</td><td class="num">${amount(now)}</td><td class="num">${signed(now - paid)}</td></tr>`;
+      return `<tr><td>${year}</td><td class="num">${amount(paid)}</td><td class="num">${amount(now)}</td><td class="num"><span class="${now - paid >= 0 ? 'down' : 'up'}">${signed(now - paid)}</span></td></tr>`;
     });
-    $('result').innerHTML =
-      scopeText +
-      stats([
-        ['Contributed', amount(s.paid)],
-        ['Value on ' + s.end, amount(s.value)],
-        ['Gain or loss', signed(s.gain)],
-        ['After ' + plural(horizon, 'more year'), amount(s.future)],
-      ]) +
-      `<h2>${historical ? 'Based on your price file' : 'Illustrative growth'}</h2><p>${historical ? 'Prices from ' + prices[0].date + ' through ' + s.end + '.' : 'The same ' + rate + '% annual rate applies from each expense date.'} Holding the balance for ${plural(horizon, 'more year')} at ${rate}% a year would change its value by ${signed(s.future - s.value)}.</p>
-      ${table(['Expense year', '#Contributed', '#Value on ' + s.end, '#Gain or loss'], yearly.join(''))}`;
+
+    $('result').innerHTML = `<div class="panel etfHeroPanel">
+      <div class="line">
+        <div>
+          <span class="heroEyebrow">FTSE All-World ETF · ${horizon > 0 ? `Projected value in ${endYear}` : `Value on ${s.end}`}</span>
+          <div class="etfHeroRow">
+            <strong>${amount(endValue)}</strong>
+            <span class="etfGain ${totalGain >= 0 ? 'down' : 'up'}">${totalGain >= 0 ? '▲' : '▼'} ${signed(totalGain)}${gainPct !== null ? ` (${totalGain >= 0 ? '+' : ''}${gainPct}%)` : ''}</span>
+          </div>
+          <span class="note">${plural(items.length, 'expense')} · ${share}% of ${amount(fullBills)} in shared bills · ${scope.year || 'All years'}</span>
+        </div>
+        <span class="etfBadge">${historical ? 'Based on your price file' : 'Illustrative growth'}</span>
+      </div>
+      ${growthSvg}
+      <div class="etfStats">
+        <div><span>Contributed</span><strong>${amount(s.paid)}</strong><small>${share}% of selected bills</small></div>
+        <div><span>Value on ${s.end}</span><strong>${amount(s.value)}</strong><small class="${s.gain >= 0 ? 'down' : 'up'}">${signed(s.gain)} so far</small></div>
+        <div><span>After ${plural(horizon, 'more year')}</span><strong>${amount(s.future)}</strong><small class="${s.future - s.value >= 0 ? 'down' : 'up'}">${signed(s.future - s.value)} compounding</small></div>
+      </div>
+      <details class="etfBreakdown">
+        <summary>Yearly contribution breakdown (${plural(yearly.length, 'year')})</summary>
+        ${table(['Expense year', '#Contributed', '#Value on ' + s.end, '#Gain or loss'], yearly.join(''))}
+      </details>
+    </div>`;
   } catch (e) {
-    $('result').innerHTML = scopeText + `<p class="notice">${h(e.message)}</p>`;
+    $('result').innerHTML = `<div class="panel etfHeroPanel">
+      <span class="heroEyebrow">FTSE All-World ETF · ${scope.year || 'All years'}</span>
+      <p class="notice">${h(e.message)}</p>
+      <p class="note">${plural(items.length, 'expense')} · ${amount(fullBills)} in shared bills</p>
+    </div>`;
   }
 }
 $('prices').onchange = async (e) => {
@@ -1495,6 +1618,15 @@ document.addEventListener('click', (event) => {
     insightPreset = d.insightPreset;
     insights();
   }
+  if (d.toggleBasket !== undefined) {
+    if (basket.has(d.toggleBasket)) basket.delete(d.toggleBasket);
+    else basket.add(d.toggleBasket);
+    investment();
+  }
+  if (d.setInput && d.val !== undefined) {
+    $(d.setInput).value = d.val;
+    calculate();
+  }
   if (d.month) {
     $('period').value = $('period').value === d.month ? '' : d.month;
     resetSelection();
@@ -1640,10 +1772,24 @@ document.addEventListener('click', (event) => {
       break;
     case 'every': {
       const names = L.unique(visible.map((r) => r.category));
-      basket = new Set(basket.size === names.length ? [] : names);
+      basket = new Set(names.every((n) => basket.has(n)) ? [] : names);
       investment();
       break;
     }
+    case 'discretionary': {
+      const names = L.unique(visible.map((r) => r.category));
+      basket = new Set(names.filter((n) => /dining|entertainment|shopping|restaurant|travel|taxi|delivery/i.test(n)));
+      investment();
+      break;
+    }
+    case 'clearBasket':
+      basket = new Set();
+      investment();
+      break;
+    case 'toggleMoreBasket':
+      showAllBasket = !showAllBasket;
+      investment();
+      break;
   }
 });
 try {

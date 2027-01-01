@@ -1246,18 +1246,232 @@ dialog[open] {
   border-color: #25252b;
   margin: 14px 0 12px;
 }
+.etfHeroPanel {
+  padding: 22px 26px;
+}
+.etfHeroRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 4px 0 6px;
+}
+.etfHeroRow strong {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  color: #ffffff;
+}
+.etfGain {
+  font-size: 15px;
+  font-weight: 650;
+}
+.etfBadge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 11px;
+  white-space: nowrap;
+}
+.etfSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 16px;
+}
+.etfLegend {
+  margin-top: 6px;
+}
+.etfLegPaid:before {
+  background: #52525b !important;
+}
+.etfLegVal:before {
+  background: #ffffff !important;
+}
+.etfStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.etfStats > div {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 15px;
+  min-width: 0;
+}
+.etfStats span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.etfStats strong {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.etfStats small {
+  margin-top: 2px;
+}
+.etfBreakdown {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.etfBreakdown summary {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.etfBreakdown summary:hover {
+  color: #ffffff;
+}
+.etfBreakdown .scroller {
+  margin-top: 10px;
+}
+.investConfig #choices {
+  margin-top: 0;
+}
+.choicesHead strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: #ffffff;
+}
+.catPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 22px;
+}
+.catPill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 13px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid #26262c;
+  background: var(--elevated);
+  color: #d4d4dc;
+  font-size: 13.5px;
+  font-weight: 560;
+}
+.catPill small {
+  display: inline;
+  font-size: 12px;
+  color: var(--muted);
+}
+.catPill.selected {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+.catPill.selected:hover {
+  background: #e8e8ed;
+  border-color: #e8e8ed;
+}
+.catPill.selected small {
+  color: #52525b;
+}
+.morePill {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+.investAssumptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.assumptionCard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.assumptionCard label {
+  font-size: 13.5px;
+  font-weight: 620;
+  color: #ffffff;
+}
+.assumptionCard input {
+  width: 100%;
+  font-size: 16px;
+  font-weight: 650;
+}
+.assumptionCard small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.miniPresets {
+  display: inline-flex;
+  gap: 3px;
+}
+.miniPreset {
+  min-height: 24px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--elevated);
+  color: var(--muted);
+}
+.miniPreset:hover {
+  color: #ffffff;
+  background: #27272f;
+}
+.miniPreset.active {
+  background: #ffffff;
+  color: #000000;
+}
+.modelBar {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.modelSelect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.investDisclaimer {
+  margin-top: 14px;
+  line-height: 1.5;
+}
 #modalBody .scroller {
   max-height: 300px;
 }
 @media (max-width: 930px) {
   .grid,
   .insightCharts,
-  .driverGrid {
+  .driverGrid,
+  .etfStats,
+  .investAssumptions {
     grid-template-columns: 1fr;
     gap: 0;
   }
-  .driverGrid {
-    gap: 18px;
+  .driverGrid,
+  .etfStats,
+  .investAssumptions {
+    gap: 12px;
   }
   .insightKpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1353,6 +1567,9 @@ dialog[open] {
   }
   .kpiCard strong {
     font-size: 19px;
+  }
+  .etfHeroRow strong {
+    font-size: 27px;
   }
   .plot {
     height: 180px;

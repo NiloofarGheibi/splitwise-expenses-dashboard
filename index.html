@@ -101,28 +101,52 @@
         <div id="participants"></div>
       </section>
       <section id="invest" hidden>
-        <div class="panel">
-          <div class="line">
-            <h2>FTSE All-World ETF</h2>
-            <button class="link" data-tab="ledger">Pick individual expenses</button>
-          </div>
-          <p>
-            Model investing on each expense date. The share starts at 50% of each full bill. Adjust it to
-            reflect what you could have saved.
-          </p>
+        <div id="result" aria-live="polite"></div>
+        <div class="panel investConfig">
           <div id="choices"></div>
-          <div class="fields">
-            <label
-              >Share invested (%)<input type="number" min="0" max="100" step="any" id="share" value="50"
-            /></label>
-            <label
-              >Annual return (%)<input type="number" min="-99" max="100" step="any" id="rate" value="5"
-            /></label>
-            <label>More years invested<input type="number" min="0" max="50" id="horizon" value="10" /></label>
+          <div class="investAssumptions">
+            <div class="assumptionCard">
+              <div class="line">
+                <label for="share">% of each bill invested</label>
+                <div class="miniPresets" role="group" aria-label="Bill share presets">
+                  <button type="button" class="miniPreset" data-set-input="share" data-val="10">10%</button>
+                  <button type="button" class="miniPreset" data-set-input="share" data-val="25">25%</button>
+                  <button type="button" class="miniPreset" data-set-input="share" data-val="50">50%</button>
+                  <button type="button" class="miniPreset" data-set-input="share" data-val="100">100%</button>
+                </div>
+              </div>
+              <input type="number" min="0" max="100" step="any" id="share" value="50" />
+              <small>Splitwise records full shared bills — 50% models investing your half.</small>
+            </div>
+            <div class="assumptionCard">
+              <div class="line">
+                <label for="rate">Annual return (%)</label>
+                <div class="miniPresets" role="group" aria-label="Return rate presets">
+                  <button type="button" class="miniPreset" data-set-input="rate" data-val="3">3%</button>
+                  <button type="button" class="miniPreset" data-set-input="rate" data-val="5">5%</button>
+                  <button type="button" class="miniPreset" data-set-input="rate" data-val="7">7%</button>
+                </div>
+              </div>
+              <input type="number" min="-99" max="100" step="any" id="rate" value="5" />
+              <small>Hypothetical yearly compounding rate (can be 0% or negative).</small>
+            </div>
+            <div class="assumptionCard">
+              <div class="line">
+                <label for="horizon">Hold for (more years)</label>
+                <div class="miniPresets" role="group" aria-label="Horizon presets">
+                  <button type="button" class="miniPreset" data-set-input="horizon" data-val="0">0Y</button>
+                  <button type="button" class="miniPreset" data-set-input="horizon" data-val="5">5Y</button>
+                  <button type="button" class="miniPreset" data-set-input="horizon" data-val="10">10Y</button>
+                  <button type="button" class="miniPreset" data-set-input="horizon" data-val="20">20Y</button>
+                </div>
+              </div>
+              <input type="number" min="0" max="50" id="horizon" value="10" />
+              <small>Extra years to keep the ETF growing after today.</small>
+            </div>
           </div>
-          <div class="line">
-            <label
-              >Past performance model
+          <div class="modelBar line">
+            <label class="modelSelect"
+              >Return model
               <select id="mode">
                 <option value="assumed">Illustrative constant rate</option>
                 <option value="quotes">Historical prices from CSV</option>
@@ -132,22 +156,21 @@
               <label id="priceLabel" for="prices">Daily prices</label
               ><input id="prices" type="file" accept=".csv" />
             </div>
+            <button class="link" data-tab="ledger">Pick individual expenses →</button>
           </div>
-          <p id="quoteHelp" hidden>
+          <p id="quoteHelp" class="note" hidden>
             Use daily accumulating ETF prices in the selected currency, for example VWCE in EUR. Include Date
             (YYYY-MM-DD), Close or Adj Close and optionally Currency. Purchases use the first available quote
             on or after each date, within 7 days. The last quote sets the valuation date.
           </p>
-          <div id="result" aria-live="polite"></div>
-          <p class="note">
-            Illustration only. Fractional shares, no additional contributions, taxes, trading fees, inflation
-            or exchange conversions. Refunds reduce contributions on their dates. The assumed rate is
-            hypothetical. Actual returns can be negative.
+          <p class="note investDisclaimer">
+            Illustration only. Fractional shares, no taxes, trading fees, inflation or FX conversions. Refunds
+            reduce contributions on their dates. Actual returns can be negative.
             <a
               href="https://www.vanguard.co.uk/professional/product/etf/equity/9679/ftse-all-world-ucits-etf-usd-accumulating"
               target="_blank"
               rel="noopener noreferrer"
-              >Fund details at Vanguard</a
+              >FTSE All-World fund details</a
             >
           </p>
         </div>
