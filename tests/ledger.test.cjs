@@ -76,6 +76,31 @@ test('filter group costs, exclude transfers, handle missing years and match acti
   assert.equal(L.compare(eur, eur, 2025, false).comparable, false);
   assert.equal(L.select(eur, { categories: ['Dining'], search: 'dIN', period: '2', min: 12 }).length, 2);
 });
+test('multi-year comparison aligns selected years and shared months', () => {
+  const data = parse(
+    [
+      '2023-02-01,Dinner,Dining,10,EUR,-5,5',
+      '2023-05-01,Market,Groceries,40,EUR,-20,20',
+      '2024-02-01,Dinner,Dining,15,EUR,-7.5,7.5',
+      '2024-05-01,Market,Groceries,50,EUR,-25,25',
+      '2025-02-01,Dinner,Dining,20,EUR,-10,10',
+      '2025-08-01,Trip,Travel,100,EUR,-50,50',
+      '2026-02-01,Dinner,Dining,30,EUR,-15,15',
+    ].join('\n'),
+  ).rows;
+  const full = L.compareYears(data, data, ['2026', '2023', '2025', '2024'], false);
+  assert.deepEqual(full.years, ['2023', '2024', '2025', '2026']);
+  assert.deepEqual(full.shared, ['02']);
+  assert.deepEqual(full.totals, [5000, 6500, 12000, 3000]);
+  assert.equal(full.series[0].category, 'Dining');
+  assert.deepEqual(full.series[0].values, [1000, 1500, 2000, 3000]);
+  assert.equal(full.series[0].diff, 2000);
+  const matched = L.compareYears(data, data, ['2023', '2024', '2025', '2026'], true);
+  assert.deepEqual(matched.totals, [1000, 1500, 2000, 3000]);
+  assert.equal(matched.series.length, 1);
+  assert.equal(matched.comparable, true);
+  assert.equal(L.compareYears(data, data, ['2026'], false).comparable, false);
+});
 test('rule suggestions and backup preserve original category, participants and negative costs', () => {
   const r = parse('2022-03-01,REWE,Other,-2.00,EUR,-1,1').rows[0];
   assert.equal(L.suggest(r), 'Groceries');
@@ -86,6 +111,49 @@ test('rule suggestions and backup preserve original category, participants and n
   const sheet = L.sheet([r]);
   assert.deepEqual(sheet[1].slice(2, 7), ['Other', 'Food', -2, 'EUR', 'Expense']);
   assert.match(L.toCSV([['=IMPORTDATA("a")', -1]]), /^"'=IMPORTDATA\(""a""\)",-1/);
+});
+test('categorization suggestions cover Taxi, Toll, consolidation and everyday merchants', () => {
+  const cases = [
+    ['2026-01-02,Ueber to airport,Transportation-Other,24.50,EUR,-12.25,12.25', 'Taxi'],
+    ['2026-01-03,Über,Other,15.00,EUR,-7.50,7.50', 'Taxi'],
+    ['2026-01-04,Uber,Transportation,18.00,EUR,-9,9', 'Taxi'],
+    ['2026-01-05,Bolt ride,Transportation - Other,12.00,EUR,-6,6', 'Taxi'],
+    ['2026-01-06,Miles,Car,29.00,EUR,-14.50,14.50', 'Taxi'],
+    ['2026-01-07,MILES trip,General,19.00,EUR,-9.50,9.50', 'Taxi'],
+    ['2026-01-08,Toll,Transportation-Other,8.40,EUR,-4.20,4.20', 'Toll'],
+    ['2026-01-09,Highway tolls,Transportation - Other,14.00,EUR,-7,7', 'Toll'],
+    ['2026-01-10,Autobahn Maut,Transportation,11.00,EUR,-5.50,5.50', 'Toll'],
+    ['2026-01-11,Vignette Austria,Car,12.40,EUR,-6.20,6.20', 'Toll'],
+    ['2026-01-12,Uber Eats,Other,31.00,EUR,-15.50,15.50', 'Dining'],
+    ['2026-01-13,Bolt Food,Transportation-Other,22.00,EUR,-11,11', 'Dining'],
+    ['2026-01-14,Ueberweisung,Other,50.00,EUR,-25,25', ''],
+    ['2026-01-15,Uber,Taxi,16.00,EUR,-8,8', ''],
+    ['2026-01-16,Toll,Toll,6.00,EUR,-3,3', ''],
+    ['2026-01-17,Miles,Healthcare,20.00,EUR,-10,10', ''],
+    ['2026-01-18,ATM withdrawal,TV/Phone/Internet,100.00,EUR,-50,50', 'Cash'],
+    ['2026-01-19,Bargeld,Cash,50.00,EUR,-25,25', ''],
+    ['2026-01-20,Thai dinner,Dining out,44.00,EUR,-22,22', 'Dining'],
+    ['2026-01-21,Snacks,Food and drink - Other,12.00,EUR,-6,6', 'Dining'],
+    ['2026-01-22,Light bulbs,Home - Other,15.00,EUR,-7.50,7.50', 'Home'],
+    ['2026-01-23,Bike lock,Transportation-Other,18.00,EUR,-9,9', 'Transportation'],
+    ['2026-01-24,Random item,Other,10.00,EUR,-5,5', ''],
+    ['2026-01-25,dm drogerie,Other,23.00,EUR,-11.50,11.50', 'Groceries'],
+    ['2026-01-26,Kaufland,General,64.00,EUR,-32,32', 'Groceries'],
+    ['2026-01-27,Bäckerei Junge,Other,9.50,EUR,-4.75,4.75', 'Dining'],
+    ['2026-01-28,Café Central,General,14.00,EUR,-7,7', 'Dining'],
+    ['2026-01-29,Airbnb Lisbon,Other,240.00,EUR,-120,120', 'Travel'],
+    ['2026-01-30,Deutsche Bahn,Transportation-Other,59.00,EUR,-29.50,29.50', 'Bus/train'],
+    ['2026-01-31,BVG ticket,Other,3.50,EUR,-1.75,1.75', 'Bus/train'],
+    ['2026-02-01,Aral Tankstelle,Transportation-Other,68.00,EUR,-34,34', 'Gas/fuel'],
+    ['2026-02-02,EasyPark,Car,6.50,EUR,-3.25,3.25', 'Parking'],
+    ['2026-02-03,Telekom DSL,Other,45.00,EUR,-22.50,22.50', 'TV/Phone/Internet'],
+    ['2026-02-04,bar bezahlt,Other,15.00,EUR,-7.50,7.50', ''],
+    ['2026-02-05,Rail pass,Transportation,95.00,EUR,-47.50,47.50', ''],
+  ];
+  for (const [line, expected] of cases) {
+    const row = parse(line).rows[0];
+    assert.equal(L.suggest(row), expected, line);
+  }
 });
 test('fractional ETF contributions, dated compounding, refunds and losses', () => {
   const data = parse(meal + '\n2026-03-01,Refund,Dining,-2,EUR,,').rows;

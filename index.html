@@ -18,11 +18,11 @@
       <div class="wrap line">
         <div class="brand">
           <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#5344c7" />
+            <rect width="32" height="32" rx="9" fill="#ffffff" />
             <path
               d="M8 22V12m8 10V7m8 15v-7"
               fill="none"
-              stroke="#fff"
+              stroke="#000000"
               stroke-width="4"
               stroke-linecap="round"
             />
@@ -41,6 +41,7 @@
       </div>
       <nav class="wrap" aria-label="Dashboard">
         <button data-tab="review">Overview</button>
+        <button data-tab="compare">Compare</button>
         <button data-tab="ledger">Transactions</button>
         <button data-tab="invest">ETF what-if</button>
         <button data-tab="insights">Insights</button>
@@ -66,14 +67,16 @@
               <path d="M2 5h4m4 0h8M2 15h9m4 0h3" />
               <circle cx="8" cy="5" r="2" />
               <circle cx="13" cy="15" r="2" /></svg
-            >Filters
+            >Filters<span id="filterBadge" class="badge" hidden></span>
           </button>
         </div>
       </div>
       <div id="filterInfo"></div>
       <section id="review"></section>
+      <section id="compare" hidden></section>
       <section id="ledger" hidden>
         <div class="panel">
+          <div id="ledgerNav"></div>
           <div class="line tools">
             <input
               id="query"

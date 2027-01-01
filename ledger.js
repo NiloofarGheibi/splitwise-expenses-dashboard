@@ -151,17 +151,74 @@ const Ledger = (() => {
     return { rows, overlaps, added: rows.length - previous.length };
   }
   function suggest(row) {
-    if (row.category !== (row.original || 'Uncategorized') || isPayment(row.original)) return '';
-    if (/hotel|plane|flight/i.test(row.original)) return 'Travel';
-    if (!/other|general|uncategorized|^$/i.test(row.original)) return '';
-    const rules = [
-      [/\b(cash|atm|bargeld|withdrawal|abhebung)\b/i, 'Cash'],
-      [/\b(netflix|spotify|disney|apple music|youtube premium)\b/i, 'TV/Phone/Internet'],
-      [/\b(flink|rewe|edeka|aldi|lidl)\b/i, 'Groceries'],
-      [/\b(restaurant|lieferando|wolt|uber eats)\b/i, 'Dining'],
-      [/\b(uber|taxi|bolt)\b/i, 'Transportation'],
-    ];
-    return rules.find(([regex]) => regex.test(row.description))?.[1] || '';
+    const current = row.original || 'Uncategorized';
+    if (row.category !== current || isPayment(row.original)) return '';
+    const desc = row.description || '';
+    const finish = (target) => (target && lower(target) !== lower(current) ? target : '');
+    if (/(?<![\p{L}\p{N}])(cash|atm|bargeld|geldautomat|withdrawal|abhebung)(?![\p{L}\p{N}])/iu.test(desc)) {
+      return finish('Cash');
+    }
+    if (/hotel|plane|flight/i.test(row.original)) return finish('Travel');
+    if (/^dining out$/i.test(current.trim())) return finish('Dining');
+    const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
+    const transport = /transport|\bcar\b/i.test(row.original);
+    if (generic || transport) {
+      const rules = [
+        [
+          /(?<![\p{L}\p{N}])(netflix|spotify|disney\+?|apple\s*music|youtube\s*premium|amazon\s*prime|icloud|telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
+          'TV/Phone/Internet',
+          generic,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(flink|rewe|edeka|aldi|lidl|kaufland|penny|netto|alnatura|bio\s*company|denns|nahkauf|picnic|knuspr|tegut|dm|rossmann)(?![\p{L}\p{N}])/iu,
+          'Groceries',
+          generic,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(restaurant|lieferando|wolt|u[e]?ber\s*eats|über\s*eats|bolt\s*food|caf[eé]|coffee|kaffee|bäckerei|baeckerei|bakery|pizza|sushi|döner|doener|bistro|starbucks|pub|kneipe)(?![\p{L}\p{N}])/iu,
+          'Dining',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(airbnb|booking(?:\.com)?|lufthansa|ryanair|eurowings|easyjet)(?![\p{L}\p{N}])/iu,
+          'Travel',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(tolls?|maut|autobahnmaut|vignette|p[eé]age|telepass)(?![\p{L}\p{N}])/iu,
+          'Toll',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(u[e]?ber|über|taxi|bolt|miles|free\s*now)(?![\p{L}\p{N}])/iu,
+          'Taxi',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(deutsche\s*bahn|db|bvg|mvg|hvv|s-?bahn|u-?bahn|flixbus|flixtrain|deutschlandticket)(?![\p{L}\p{N}])/iu,
+          'Bus/train',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(aral|shell|jet|esso|tankstelle|tanken|benzin|diesel|fuel|gas\s*station)(?![\p{L}\p{N}])/iu,
+          'Gas/fuel',
+          generic || transport,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(parking|parkhaus|parken|easypark|parkticket|parkschein)(?![\p{L}\p{N}])/iu,
+          'Parking',
+          generic || transport,
+        ],
+      ];
+      const match = rules.find(([regex, , enabled]) => enabled && regex.test(desc))?.[1] || '';
+      if (match) return finish(match);
+    }
+    const otherParent = /^(.+?)\s*-\s*other$/i.exec(current.trim());
+    if (otherParent) {
+      const parent = otherParent[1].trim();
+      return finish(/^food and drink$/i.test(parent) ? 'Dining' : parent);
+    }
+    return '';
   }
   function select(rows, filters) {
     const { currency, year, period, categories, search, min, max } = filters;
@@ -207,6 +264,42 @@ const Ledger = (() => {
       shared,
       deltas,
       comparable: !!(currentMonths.length && priorMonths.length && (!matched || shared.length)),
+    };
+  }
+  function compareYears(rows, coverage, selectedYears, matched) {
+    const years = unique(selectedYears.map(String));
+    const inYear = (data, y) => data.filter((r) => r.date.startsWith(y + '-'));
+    const monthsByYear = Object.fromEntries(
+      years.map((y) => [y, months(inYear(coverage, y)).map((s) => s.slice(5))]),
+    );
+    const shared = years.length
+      ? monthsByYear[years[0]].filter((m) => years.every((y) => monthsByYear[y].includes(m)))
+      : [];
+    const useShared = Boolean(matched && years.length > 1);
+    const buckets = new Map(
+      years.map((y) => [
+        y,
+        inYear(rows, y).filter((r) => !useShared || shared.includes(r.date.slice(5, 7))),
+      ]),
+    );
+    const totals = years.map((y) => sum(buckets.get(y)));
+    const allCategories = unique([...buckets.values()].flat().map((r) => r.category));
+    const series = allCategories
+      .map((category) => {
+        const values = years.map((y) => sum(buckets.get(y).filter((r) => r.category === category)));
+        const first = values[0] || 0;
+        const last = values.at(-1) || 0;
+        const total = values.reduce((a, b) => a + b, 0);
+        return { category, values, first, last, diff: last - first, total };
+      })
+      .sort((a, b) => b.last - a.last || b.total - a.total);
+    return {
+      years,
+      monthsByYear,
+      shared,
+      totals,
+      series,
+      comparable: years.length >= 2 && (!useShared || shared.length > 0),
     };
   }
   function parsePrices(text, currency) {
@@ -357,6 +450,7 @@ const Ledger = (() => {
     select,
     suggest,
     compare,
+    compareYears,
     scenario,
     parsePrices,
     sheet,

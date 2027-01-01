@@ -3,6 +3,7 @@ const L = Ledger,
   $ = (id) => document.getElementById(id);
 const monthNames = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 const storageKey = 'splitwise-local.v1';
+const orderKey = 'splitwise-category-order.v1';
 const escapeText = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -85,12 +86,19 @@ let rows = demo(),
   pageNumber = 0,
   matched = false,
   categories = [],
+  categoryOrder = [],
+  compareSelection = null,
+  compareShowYoY = false,
+  compareMatched = false,
+  compareFocus = '',
+  drilldown = null,
   min = '',
   max = '';
 let focusYear,
   scope,
   visible,
   comparison,
+  coverageRows,
   allExpenses,
   available,
   selected = new Set(),
@@ -103,6 +111,7 @@ let prices = null,
   aiRequest;
 const titles = {
   review: 'Spending overview',
+  compare: 'Compare years',
   ledger: 'Transactions',
   invest: 'What if you invested?',
   insights: 'Spending insights',
@@ -112,6 +121,90 @@ const backup = () => JSON.stringify({ version: 1, sample, rows });
 function notice(message = '') {
   $('status').hidden = !message;
   $('status').textContent = message;
+}
+function saveOrder() {
+  try {
+    if (categoryOrder.length) localStorage.setItem(orderKey, JSON.stringify(categoryOrder));
+    else localStorage.removeItem(orderKey);
+  } catch {
+    // Ignore storage unavailability for optional display preferences.
+  }
+}
+function orderByCategory(items, fallbackSort) {
+  if (!categoryOrder.length) return items;
+  const rank = new Map(categoryOrder.map((cat, i) => [cat, i]));
+  return [...items].sort((a, b) => {
+    const ra = rank.has(a.category) ? rank.get(a.category) : Infinity;
+    const rb = rank.has(b.category) ? rank.get(b.category) : Infinity;
+    return ra !== rb ? ra - rb : fallbackSort(a, b);
+  });
+}
+function orderDeltas(deltas) {
+  return orderByCategory(deltas, (a, b) => b.now - a.now);
+}
+function reorderCategory(source, target, after, ordered) {
+  if (!source || !target || source === target) return;
+  const list = ordered.map((d) => d.category);
+  const from = list.indexOf(source);
+  if (from < 0) return;
+  const visibleSet = new Set(list);
+  const hidden = categoryOrder.filter((cat) => !visibleSet.has(cat));
+  list.splice(from, 1);
+  let to = list.indexOf(target);
+  if (to < 0) return;
+  if (after) to++;
+  list.splice(to, 0, source);
+  categoryOrder = [...list, ...hidden];
+  saveOrder();
+  overview();
+}
+function bindCategoryDrag(ordered) {
+  const tbody = $('review').querySelector('.breakdown tbody');
+  if (!tbody || ordered.length < 2) return;
+  let dragged = null;
+  const clearMarks = () => {
+    for (const tr of tbody.querySelectorAll('tr')) tr.classList.remove('dropBefore', 'dropAfter');
+  };
+  tbody.addEventListener('dragstart', (e) => {
+    const tr = e.target.closest('tr[data-row-cat]');
+    if (!tr) return;
+    dragged = tr.dataset.rowCat;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragged);
+    requestAnimationFrame(() => tr.classList.add('dragging'));
+  });
+  tbody.addEventListener('dragover', (e) => {
+    if (!dragged) return;
+    const tr = e.target.closest('tr[data-row-cat]');
+    if (!tr) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    clearMarks();
+    if (tr.dataset.rowCat === dragged) return;
+    const rect = tr.getBoundingClientRect();
+    tr.classList.add(e.clientY > rect.top + rect.height / 2 ? 'dropAfter' : 'dropBefore');
+  });
+  tbody.addEventListener('dragleave', (e) => {
+    if (!tbody.contains(e.relatedTarget)) clearMarks();
+  });
+  tbody.addEventListener('drop', (e) => {
+    if (!dragged) return;
+    const tr = e.target.closest('tr[data-row-cat]');
+    if (!tr) return;
+    e.preventDefault();
+    const target = tr.dataset.rowCat;
+    const rect = tr.getBoundingClientRect();
+    const after = e.clientY > rect.top + rect.height / 2;
+    const source = dragged;
+    dragged = null;
+    clearMarks();
+    reorderCategory(source, target, after, ordered);
+  });
+  tbody.addEventListener('dragend', () => {
+    dragged = null;
+    clearMarks();
+    for (const tr of tbody.querySelectorAll('tr.dragging')) tr.classList.remove('dragging');
+  });
 }
 function save() {
   $('storage').textContent = sample
@@ -144,6 +237,7 @@ $('period').innerHTML =
   monthNames.map((name, i) => `<option value="${i + 1}">${name}</option>`).join('');
 function resetFilters() {
   categories = [];
+  drilldown = null;
   min = max = $('query').value = $('period').value = $('show').value = '';
   matched = false;
   resetSelection();
@@ -173,10 +267,14 @@ function initialize() {
   $('rate').value = '5';
   $('horizon').value = '10';
   $('insights').replaceChildren();
+  $('compare').replaceChildren();
   $('choices').replaceChildren();
   $('result').replaceChildren();
+  $('ledgerNav').replaceChildren();
   $('transactions').replaceChildren();
   $('participants').replaceChildren();
+  compareSelection = null;
+  compareFocus = '';
   listed = [];
   pending = null;
   page = 'review';
@@ -191,6 +289,7 @@ function context() {
   const base = rows.filter((r) => r.currency === currency && !L.isPayment(r.original));
   available = L.unique(base.map((r) => r.category));
   const coverage = L.select(base, { period });
+  coverageRows = coverage;
   allExpenses = L.select(
     base.filter((r) => !excluded.has(r)),
     { ...scope, year: '' },
@@ -209,18 +308,34 @@ function render() {
       .querySelector(`nav [data-tab="${tab}"]`)
       .setAttribute('aria-current', tab === page ? 'page' : 'false');
   }
-  const filters = [
-    ...categories,
-    scope.search && '“' + scope.search + '”',
-    min && 'Min ' + min,
-    max && 'Max ' + max,
-    matched && scope.year && comparison.priorMonths.length ? 'Matched months only' : '',
-    excluded.size ? plural(excluded.size, 'excluded expense') : '',
+  $('year').hidden = page === 'compare';
+  const chips = [
+    ...categories.map(
+      (cat) =>
+        `<button class="chip" data-unfilter-cat="${h(cat)}" title="Click to remove ${h(cat)} filter" aria-label="Remove category filter ${h(cat)}"><span>Category: <strong>${h(cat)}</strong></span><span class="chipX" aria-hidden="true">×</span></button>`,
+    ),
+    scope.search &&
+      `<button class="chip" data-unfilter="search" title="Click to clear search" aria-label="Clear search filter"><span>Search: <strong>“${h(scope.search)}”</strong></span><span class="chipX" aria-hidden="true">×</span></button>`,
+    min &&
+      `<button class="chip" data-unfilter="min" title="Click to remove minimum cost filter" aria-label="Remove minimum cost filter"><span>Min: <strong>${h(min)}</strong></span><span class="chipX" aria-hidden="true">×</span></button>`,
+    max &&
+      `<button class="chip" data-unfilter="max" title="Click to remove maximum cost filter" aria-label="Remove maximum cost filter"><span>Max: <strong>${h(max)}</strong></span><span class="chipX" aria-hidden="true">×</span></button>`,
+    matched &&
+      scope.year &&
+      comparison.priorMonths.length &&
+      `<button class="chip" data-unfilter="matched" title="Click to include all months" aria-label="Disable matched months filter"><span>Matched months only</span><span class="chipX" aria-hidden="true">×</span></button>`,
+    excluded.size &&
+      `<button class="chip" data-unfilter="excluded" title="Click to restore excluded expenses" aria-label="Restore excluded expenses"><span>${h(plural(excluded.size, 'excluded expense'))}</span><span class="chipX" aria-hidden="true">×</span></button>`,
   ].filter(Boolean);
-  $('filterInfo').innerHTML = filters.length
-    ? `<div class="line"><span>${h(filters.join(' · '))}</span><button class="link" data-action="reset">Clear filters &amp; exclusions</button></div>`
+  const modalFilterCount = categories.length + (scope.search ? 1 : 0) + (min ? 1 : 0) + (max ? 1 : 0);
+  $('filter').classList.toggle('filtered', modalFilterCount > 0);
+  $('filterBadge').hidden = modalFilterCount === 0;
+  $('filterBadge').textContent = String(modalFilterCount);
+  const resetLabel = excluded.size ? 'Clear filters &amp; exclusions' : 'Clear all filters';
+  $('filterInfo').innerHTML = chips.length
+    ? `<div class="filterBar line" role="region" aria-label="Active filters"><div class="chips"><span class="filterLabel">Filtered by</span>${chips.join('')}</div><button class="link" data-action="reset">${resetLabel}</button></div>`
     : '';
-  ({ review: overview, ledger: transactions, invest: investment, insights })[page]();
+  ({ review: overview, compare: compareView, ledger: transactions, invest: investment, insights })[page]();
 }
 
 function monthly() {
@@ -296,24 +411,31 @@ function overview() {
     <div class="line"><span class="note">${focusYear} · ${currentMonths.length}/${n} months with activity &nbsp; ${old} · ${priorMonths.length}/${n}</span>
     ${scope.year && priorMonths.length ? `<label class="check"><input type="checkbox" id="matched" ${matched ? 'checked' : ''}>Match months (${shared.length})</label>` : ''}</div>
     ${gap ? `<p class="note">${showMonths ? 'Only months present in both years count toward selected totals.' : 'Coverage differs or is incomplete. Missing data can distort year-over-year changes.'}</p>` : ''}</div>`;
-  const max = Math.max(...deltas.map((d) => d.now), 1);
+  const ordered = orderDeltas(deltas);
+  const draggable = ordered.length > 1;
+  const max = Math.max(...ordered.map((d) => d.now), 1);
   const breakdown = table(
     ['Category', '', `#${focusYear}`, `#${old}`, '#Change', '#YoY'],
-    deltas
-      .map(
-        (d) =>
-          `<tr><td><button class="link" data-cat="${h(d.category)}">${h(d.category)}</button></td><td class="barcell">${bar(d.now, max)}</td>
+    ordered
+      .map((d) => {
+        const active = categories.includes(d.category);
+        const grip = draggable
+          ? '<span class="dragHandle" title="Drag to reorder" aria-hidden="true"><svg viewBox="0 0 12 16"><circle cx="3.5" cy="3" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="13" r="1.2"/><circle cx="8.5" cy="13" r="1.2"/></svg></span>'
+          : '';
+        return `<tr class="${active ? 'active' : ''}${draggable ? ' draggableRow' : ''}"${draggable ? ` draggable="true" data-row-cat="${h(d.category)}"` : ''}><td><div class="catCell">${grip}<button class="link${active ? ' catActive' : ''}" data-cat="${h(d.category)}" aria-pressed="${active}" title="${active ? 'Click to remove ' + h(d.category) + ' filter' : 'View transactions in ' + h(d.category)}">${h(d.category)}${active ? ' <span class="catClear" aria-hidden="true">×</span>' : ''}</button></div></td><td class="barcell">${bar(d.now, max)}</td>
     <td class="num"><strong>${amount(d.now)}</strong></td><td class="num">${priorMonths.length ? amount(d.then) : '—'}</td>
-    <td class="num">${comparable ? signed(d.diff) : '—'}</td><td class="num">${delta(d.now, d.then, comparable)}</td></tr>`,
-      )
+    <td class="num">${comparable ? signed(d.diff) : '—'}</td><td class="num">${delta(d.now, d.then, comparable)}</td></tr>`;
+      })
       .join(''),
   );
   const top = [...visible].sort((a, b) => b.cents - a.cents).slice(0, 10);
   const suggestions = visible.filter(L.suggest).length;
+  const allSuggestions = rows.filter((r) => !L.isPayment(r.original) && L.suggest(r)).length;
   $('review').innerHTML = `<div class="grid">${chart}${history()}</div>
-    <div class="panel breakdown"><div class="line"><h2>Categories · ${focusYear} vs ${old}</h2><button class="link" data-action="suggestions">${suggestions ? 'Review ' + plural(suggestions, 'suggestion') : 'Edit categories'}</button></div>${breakdown}</div>
+    <div class="panel breakdown"><div class="line"><h2>Categories · ${focusYear} vs ${old}</h2><div class="actions">${categoryOrder.length ? '<button class="link" data-action="resetOrder">Reset order</button>' : ''}${allSuggestions ? `<button class="link" data-action="applyAllYears">Apply to all years (${allSuggestions})</button>` : ''}<button class="link" data-action="suggestions">${suggestions ? 'Review ' + plural(suggestions, 'suggestion') : 'Edit categories'}</button></div></div>${breakdown}${draggable ? `<p class="note">Drag rows to reorder categories${categoryOrder.length ? ' · Custom order saved' : ''}.</p>` : ''}</div>
     <div class="panel"><div class="line"><h2>Largest expenses · ${scope.year || 'All years'}</h2><button class="link" data-tab="ledger">View transactions</button></div>
     ${table(['Date', 'Description', 'Category', '#Cost', ''], top.map((r) => `<tr><td>${r.date}</td><td>${h(r.description)}</td><td>${h(r.category)}</td><td class="num">${amount(r.cents)}</td><td><button class="link" data-exclude="${rows.indexOf(r)}">Exclude</button></td></tr>`).join(''))}</div>`;
+  bindCategoryDrag(ordered);
   if ($('matched'))
     $('matched').onchange = (e) => {
       matched = e.target.checked;
@@ -321,9 +443,164 @@ function overview() {
       render();
     };
 }
+function defaultCompareYears(availableYears) {
+  const periodMonths = scope.period ? (scope.period.startsWith('Q') ? 3 : 1) : 12;
+  const substantial =
+    periodMonths > 1
+      ? availableYears.filter(
+          (y) => L.months(coverageRows.filter((r) => r.date.startsWith(y + '-'))).length > 1,
+        )
+      : availableYears;
+  const pool = substantial.length >= 2 ? substantial : availableYears;
+  return new Set(pool.slice(-4));
+}
+function compareView() {
+  const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
+  const availableYears = L.years(base);
+  if (!availableYears.length) {
+    $('compare').innerHTML = `<div class="panel"><p>No expenses in ${h(scope.currency)} to compare.</p></div>`;
+    return;
+  }
+  if (compareSelection === null) compareSelection = defaultCompareYears(availableYears);
+  else compareSelection = new Set([...compareSelection].filter((y) => availableYears.includes(y)));
+
+  const periodMonths = scope.period ? (scope.period.startsWith('Q') ? 3 : 1) : 12;
+  const monthCount = (y) => L.months(coverageRows.filter((r) => r.date.startsWith(y + '-'))).length;
+  const multi = L.compareYears(allExpenses, coverageRows, [...compareSelection], compareMatched);
+  const orderedSeries = orderByCategory(multi.series, (a, b) => b.last - a.last || b.total - a.total);
+  if (compareFocus && !orderedSeries.some((s) => s.category === compareFocus)) compareFocus = '';
+
+  const pills = availableYears
+    .map((y) => {
+      const active = compareSelection.has(y);
+      const count = monthCount(y);
+      return `<button class="yearPill${active ? ' selected' : ''}" data-compare-year="${y}" aria-pressed="${active}"><strong>${y}</strong><span>${count}/${periodMonths} mo</span></button>`;
+    })
+    .join('');
+
+  const incomplete = multi.years.filter((y) => (multi.monthsByYear[y]?.length || 0) < periodMonths);
+  const spark = (values) => {
+    const hi = Math.max(1, ...values.map((v) => Math.max(0, v)));
+    return `<span class="spark" aria-hidden="true">${values
+      .map(
+        (v, i) =>
+          `<i style="height:${Math.max(8, Math.round((Math.max(0, v) * 100) / hi))}%" title="${multi.years[i]}: ${amount(v)}"></i>`,
+      )
+      .join('')}</span>`;
+  };
+
+  let chartHtml = '<p class="note">Select one or more years above to compare spending side by side.</p>';
+  let tablePanel = '';
+
+  if (multi.years.length) {
+    const spotlightRow = compareFocus ? orderedSeries.find((s) => s.category === compareFocus) : null;
+    const barValues = spotlightRow ? spotlightRow.values : multi.totals;
+    const barMax = Math.max(100, ...barValues.map((v) => Math.max(0, v)));
+    const barCols = multi.years
+      .map((y, i) => {
+        const v = barValues[i];
+        const pct = Math.max(0, (Math.max(0, v) * 100) / barMax);
+        const yoy = i === 0 ? 'Baseline' : delta(v, barValues[i - 1], multi.comparable);
+        return `<div class="compareCol">
+          <span class="compareVal">${amount(v)}</span>
+          <div class="compareBarWrap"><div class="compareBar" style="height:${pct}%"></div></div>
+          <span class="compareYr">${y}</span>
+          <span class="compareYoY">${yoy}</span>
+        </div>`;
+      })
+      .join('');
+    chartHtml = `<div class="compareChart">
+      <div class="line">
+        <h3>${compareFocus ? h(compareFocus) : 'Total spending'} · ${multi.years[0]}${multi.years.length > 1 ? '–' + multi.years.at(-1) : ''}</h3>
+        <div class="actions">
+          ${compareFocus ? `<button class="link" data-focus-cat="">Show total</button><button class="link" data-compare-ledger="${h(compareFocus)}">View transactions</button>` : ''}
+        </div>
+      </div>
+      <div class="compareBars">${barCols}</div>
+      ${incomplete.length ? `<p class="note">${compareMatched && multi.years.length > 1 ? `Only the ${plural(multi.shared.length, 'shared active month')} across all selected years are counted.` : `Partial coverage in ${incomplete.join(', ')}. Use Match months for an apples-to-apples comparison.`}</p>` : ''}
+    </div>`;
+
+    const showSpan = multi.years.length >= 2;
+    const head = [
+      'Category',
+      ...multi.years.map((y) => '#' + y),
+      ...(showSpan ? ['Trend', `#${multi.years[0]} → ${multi.years.at(-1)}`] : []),
+    ];
+    const bodyRows = orderedSeries
+      .map((s) => {
+        const focused = compareFocus === s.category;
+        const cells = s.values
+          .map(
+            (v, i) =>
+              `<td class="num">${i === s.values.length - 1 ? `<strong>${amount(v)}</strong>` : amount(v)}${compareShowYoY && i > 0 ? `<small>${delta(v, s.values[i - 1], multi.comparable)}</small>` : ''}</td>`,
+          )
+          .join('');
+        const spanCells = showSpan
+          ? `<td>${spark(s.values)}</td><td class="num">${delta(s.last, s.first, multi.comparable)}${compareShowYoY && multi.comparable ? `<small>${signed(s.diff)}</small>` : ''}</td>`
+          : '';
+        return `<tr class="${focused ? 'active' : ''}"><td><button class="link${focused ? ' catActive' : ''}" data-focus-cat="${h(s.category)}" aria-pressed="${focused}" title="${focused ? 'Click to show total' : 'Spotlight ' + h(s.category) + ' in chart above'}">${h(s.category)}</button></td>${cells}${spanCells}</tr>`;
+      })
+      .join('');
+    const totalCells = multi.totals
+      .map(
+        (v, i) =>
+          `<td class="num">${amount(v)}${compareShowYoY && i > 0 ? `<small>${delta(v, multi.totals[i - 1], multi.comparable)}</small>` : ''}</td>`,
+      )
+      .join('');
+    const totalSpan = showSpan
+      ? `<td>${spark(multi.totals)}</td><td class="num">${delta(multi.totals.at(-1), multi.totals[0], multi.comparable)}${compareShowYoY && multi.comparable ? `<small>${signed(multi.totals.at(-1) - multi.totals[0])}</small>` : ''}</td>`
+      : '';
+    tablePanel = `<div class="panel">
+      <div class="line">
+        <h2>Categories across ${plural(multi.years.length, 'year')}</h2>
+        <div class="actions">
+          ${categoryOrder.length ? '<button class="link" data-action="resetOrder">Reset order</button>' : ''}
+          <label class="check"><input type="checkbox" id="compareYoY" ${compareShowYoY ? 'checked' : ''}>Show YoY %</label>
+        </div>
+      </div>
+      <div class="scroller compareTable">
+        <table>
+          <thead><tr>${head.map((s) => `<th class="${s.startsWith('#') ? 'num' : ''}">${s.replace(/^#/, '')}</th>`).join('')}</tr></thead>
+          <tbody>${bodyRows}</tbody>
+          ${orderedSeries.length ? `<tfoot><tr><td>Total</td>${totalCells}${totalSpan}</tr></tfoot>` : ''}
+        </table>
+        ${orderedSeries.length ? '' : '<p>No matching rows. Change the selected years or clear filters.</p>'}
+      </div>
+      <p class="note">Click any category to spotlight its trend above. Uses your Overview category order.</p>
+    </div>`;
+  }
+
+  const allSelected = compareSelection.size === availableYears.length;
+  $('compare').innerHTML = `<div class="panel">
+    <div class="line">
+      <h2>Years to compare</h2>
+      <div class="actions">
+        ${multi.years.length > 1 ? `<label class="check"><input type="checkbox" id="compareMatch" ${compareMatched ? 'checked' : ''}>Match months (${multi.shared.length})</label>` : ''}
+        <button class="link" data-action="compareAllYears">${allSelected ? 'Reset to recent' : 'Select all years'}</button>
+      </div>
+    </div>
+    <div class="yearPills">${pills}</div>
+    ${chartHtml}
+  </div>${tablePanel}`;
+
+  if ($('compareMatch'))
+    $('compareMatch').onchange = (e) => {
+      compareMatched = e.target.checked;
+      compareView();
+    };
+  if ($('compareYoY'))
+    $('compareYoY').onchange = (e) => {
+      compareShowYoY = e.target.checked;
+      compareView();
+    };
+}
 
 let listed = [];
 function transactions() {
+  const backLabel = drilldown?.returnTab === 'compare' ? 'Back to Compare' : 'Back to Overview';
+  $('ledgerNav').innerHTML = drilldown
+    ? `<div class="drilldown line"><button class="back" data-action="back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5 7 10l5 5" /></svg>${backLabel}</button>${categories.length ? `<span class="note">Showing <strong>${h(categories.join(', '))}</strong></span>` : ''}</div>`
+    : '';
   const transfers = $('show').value === 'payments',
     type = $('show').value;
   const paymentRows = L.select(
@@ -352,16 +629,25 @@ function transactions() {
   const selectedRows = listed.filter((r) => selected.has(r));
   const editable = selectedRows.length > 0;
   const suggestCount = selectedRows.filter(L.suggest).length;
+  const listedSuggestions = listed.filter(L.suggest);
+  const allSuggestions = rows.filter((r) => !L.isPayment(r.original) && L.suggest(r));
+  const hasOtherYearSuggestions = allSuggestions.length > listedSuggestions.length;
   const count = `<span>${listed.length.toLocaleString()} ${transfers ? 'transfers' : 'expenses'} · <strong>${amount(L.sum(listed))}</strong></span>`;
   const pager = `<div class="line"><small>Page ${pageNumber + 1} of ${pages}</small><div class="actions">
     <button data-step="-1" ${pageNumber === 0 ? 'disabled' : ''}>Previous</button><button data-step="1" ${pageNumber + 1 === pages ? 'disabled' : ''}>Next</button></div></div>`;
-  const tools = `<div class="actions"><button data-action="all">${selectedRows.length === listed.length ? 'Clear selection' : 'Select all ' + listed.length}</button>
+  const suggestButtons = hasOtherYearSuggestions
+    ? `${listedSuggestions.length ? `<button data-action="applyAll">Apply ${listedSuggestions.length} in ${h(scope.year || 'view')}</button>` : ''}
+    <button class="primary" data-action="applyAllYears">Apply all ${plural(allSuggestions.length, 'suggestion')} (all years)</button>`
+    : listedSuggestions.length
+      ? `<button class="primary" data-action="applyAll">Apply all ${plural(listedSuggestions.length, 'suggestion')}</button>`
+      : '';
+  const tools = `<div class="actions">${listed.length ? `<button data-action="all">${selectedRows.length === listed.length ? 'Clear selection' : 'Select all ' + listed.length}</button>` : ''}
     ${
       editable
         ? `<button data-action="edit">Categorize ${selectedRows.length}</button>
     ${suggestCount ? `<button data-action="apply">Apply ${plural(suggestCount, 'suggestion')}</button>` : ''}
     <button class="primary" data-action="simulate">Model ${plural(selectedRows.length, 'expense')}</button>`
-        : ''
+        : suggestButtons
     }
     ${undo.length ? '<button data-action="undo">Undo last edit</button>' : ''}</div>`;
   $('transactions').innerHTML = `<div class="line">${count}${transfers ? '' : tools}</div>
@@ -412,13 +698,26 @@ function correct(items, categoryFor) {
   render();
 }
 function edit(items) {
+  const single = items.length === 1;
+  const key = single ? items[0].description.trim().toLowerCase() : '';
+  const matching = key
+    ? rows.filter(
+        (r) => !L.isPayment(r.original) && r.description.trim().toLowerCase() === key && !items.includes(r),
+      )
+    : [];
   dialog(
     'Edit category',
-    `<p>${items.length === 1 ? h(items[0].description) + ' · ' + amount(items[0].cents) : plural(items.length, 'expense') + ' selected'}</p>
+    `<p>${single ? h(items[0].description) + ' · ' + amount(items[0].cents) : plural(items.length, 'expense') + ' selected'}</p>
     <div class="fields"><label>New or existing category<input id="category" list="categoryNames" required maxlength="100" placeholder="Choose or type a category"></label>
     <datalist id="categoryNames">${options(L.unique([...available, ...items.map(L.suggest).filter(Boolean)]))}</datalist></div>
+    ${
+      matching.length
+        ? `<label class="check"><input type="checkbox" id="applyMatching">Also update ${plural(matching.length, 'other expense')} named “${h(items[0].description.trim())}”</label>`
+        : ''
+    }
     <div class="actions"><button class="primary" id="commit">Save changes</button><button id="original">Restore original</button></div>`,
   );
+  const targets = () => ($('applyMatching')?.checked ? [...items, ...matching] : items);
   $('commit').onclick = () => {
     const value = $('category').value.trim();
     if (!value || L.isPayment(value)) {
@@ -426,13 +725,13 @@ function edit(items) {
       $('category').reportValidity();
       return;
     }
-    correct(items, () => value);
+    correct(targets(), () => value);
   };
   $('category').oninput = () => $('category').setCustomValidity('');
   $('category').onkeydown = (e) => {
     if (e.key === 'Enter') $('commit').click();
   };
-  $('original').onclick = () => correct(items, (r) => r.original || 'Uncategorized');
+  $('original').onclick = () => correct(targets(), (r) => r.original || 'Uncategorized');
   $('category').focus();
 }
 function filters() {
@@ -450,6 +749,7 @@ function filters() {
     document.querySelectorAll('dialog [type=checkbox]').forEach((x) => (x.checked = false));
   $('go').onclick = () => {
     categories = [...document.querySelectorAll('dialog input:checked')].map((e) => available[e.value]);
+    drilldown = null;
     min = $('min').value;
     max = $('max').value;
     $('query').value = $('search').value;
@@ -725,12 +1025,9 @@ function manage() {
     .join('');
   dialog(
     'Data & export',
-    `<p>${sample ? 'Sample history only. ' : ''}Each export includes all rows, currencies, transfers and category corrections for that year, regardless of filters or temporary exclusions.</p>
+    `<p>${sample ? 'Sample history only. ' : ''}Each yearly CSV includes all rows, currencies, transfers, original categories, and your corrected categories — ready to import into Google Sheets (<strong>File → Import</strong>) or Excel.</p>
     ${table(['Year', '#Rows', '#Corrected', ''], annual)}
     <div class="actions"><button class="primary" id="backup">Download backup</button><button id="recover">Restore backup</button></div>
-    <h3>Google Sheets</h3>
-    <p>To upload all years, download the backup, then choose <strong>Splitwise → Import backup</strong> in your workbook after installing <strong>Sheets.gs</strong>. It creates or updates one tab per year. No automatic uploads.</p>
-    <small>Setup instructions are in README.md. For a single year, you can import its CSV into a new tab.</small>
     ${
       sample
         ? ''
@@ -757,12 +1054,14 @@ function manage() {
         return;
       try {
         localStorage.removeItem(storageKey);
+        localStorage.removeItem(orderKey);
       } catch {
         if (remember) {
           notice('Could not clear storage. Check browser permissions.');
           return;
         }
       }
+      categoryOrder = [];
       sample = true;
       remember = false;
       rows = demo();
@@ -795,6 +1094,14 @@ $('restore').onchange = async (e) => {
 };
 
 function go(tab) {
+  if (drilldown && tab === (drilldown.returnTab || 'review')) {
+    categories = drilldown.previousCategories.filter((cat) => rows.some((r) => r.category === cat));
+    if (drilldown.previousYear !== undefined) $('year').value = drilldown.previousYear;
+    drilldown = null;
+    resetSelection();
+  } else if (tab !== 'ledger' && drilldown) {
+    drilldown = null;
+  }
   page = tab;
   render();
   window.scrollTo(0, 0);
@@ -810,6 +1117,8 @@ $('filter').onclick = filters;
 $('currency').onchange = () => {
   refreshYears();
   resetFilters();
+  compareSelection = null;
+  compareFocus = '';
   prices = null;
   $('prices').value = '';
   render();
@@ -856,10 +1165,52 @@ document.addEventListener('click', (event) => {
     render();
   }
   if (d.cat) {
-    categories = [d.cat];
+    if (categories.includes(d.cat)) {
+      categories = categories.filter((cat) => cat !== d.cat);
+      drilldown = null;
+      resetSelection();
+      render();
+    } else {
+      drilldown = { returnTab: 'review', previousCategories: [...categories] };
+      categories = [d.cat];
+      $('show').value = '';
+      resetSelection();
+      go('ledger');
+    }
+  }
+  if (d.compareYear) {
+    const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
+    if (compareSelection === null) compareSelection = defaultCompareYears(L.years(base));
+    if (compareSelection.has(d.compareYear)) compareSelection.delete(d.compareYear);
+    else compareSelection.add(d.compareYear);
+    compareView();
+  }
+  if (d.focusCat !== undefined) {
+    compareFocus = compareFocus === d.focusCat ? '' : d.focusCat;
+    compareView();
+  }
+  if (d.compareLedger) {
+    drilldown = { returnTab: 'compare', previousCategories: [...categories], previousYear: $('year').value };
+    categories = [d.compareLedger];
+    $('year').value = '';
     $('show').value = '';
     resetSelection();
     go('ledger');
+  }
+  if (d.unfilterCat !== undefined) {
+    categories = categories.filter((cat) => cat !== d.unfilterCat);
+    drilldown = null;
+    resetSelection();
+    render();
+  }
+  if (d.unfilter) {
+    if (d.unfilter === 'search') $('query').value = '';
+    if (d.unfilter === 'min') min = '';
+    if (d.unfilter === 'max') max = '';
+    if (d.unfilter === 'matched') matched = false;
+    if (d.unfilter === 'excluded') excluded.clear();
+    resetSelection();
+    render();
   }
   if (d.exclude) {
     excluded.add(rows[d.exclude]);
@@ -889,6 +1240,22 @@ document.addEventListener('click', (event) => {
     case 'close':
       closeDialog();
       break;
+    case 'back':
+      go(drilldown?.returnTab || 'review');
+      break;
+    case 'resetOrder':
+      categoryOrder = [];
+      saveOrder();
+      render();
+      break;
+    case 'compareAllYears': {
+      const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
+      const allY = L.years(base);
+      compareSelection =
+        compareSelection && compareSelection.size === allY.length ? defaultCompareYears(allY) : new Set(allY);
+      compareView();
+      break;
+    }
     case 'reset':
       resetFilters();
       excluded.clear();
@@ -910,12 +1277,21 @@ document.addEventListener('click', (event) => {
     case 'apply':
       correct([...selected].filter(L.suggest), L.suggest);
       break;
+    case 'applyAll':
+      correct(listed.filter(L.suggest), L.suggest);
+      break;
+    case 'applyAllYears': {
+      const items = rows.filter((r) => !L.isPayment(r.original) && L.suggest(r));
+      if (items.length) correct(items, L.suggest);
+      break;
+    }
     case 'undo':
       for (const [row, category] of undo) row.category = category;
       undo = [];
       notice('Undid last category edit.');
       resetSelection();
       categories = [];
+      drilldown = null;
       save();
       render();
       break;
@@ -936,6 +1312,15 @@ document.addEventListener('click', (event) => {
     }
   }
 });
+try {
+  const savedOrder = localStorage.getItem(orderKey);
+  if (savedOrder) {
+    const parsed = JSON.parse(savedOrder);
+    if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) categoryOrder = parsed;
+  }
+} catch {
+  // Ignore invalid or unavailable custom category order.
+}
 try {
   const saved = localStorage.getItem(storageKey);
   if (saved) {

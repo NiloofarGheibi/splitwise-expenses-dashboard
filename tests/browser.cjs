@@ -50,9 +50,28 @@ const previous = file(
     assert.match(await text('#review .stats'), /10\.00/);
     await click('#matched');
     await click('[data-action="suggestions"]');
-    await click('[data-suggest]');
+    assert.match(await text('#transactions'), /Apply all 1 suggestion/);
+    await click('[data-action="applyAll"]');
     await page.reload();
     assert.match(await text('#review'), /Groceries/);
+    await click('.breakdown [data-cat="Groceries"]');
+    assert.match(await text('#ledgerNav'), /Back to Overview/);
+    assert.match(await text('#filterInfo'), /Category:\s*Groceries/);
+    await click('[data-action="back"]');
+    assert.equal(await page.locator('#filterInfo .chip').count(), 0);
+    await click('.breakdown [data-cat="Groceries"]');
+    await tab('review');
+    assert.equal(await page.locator('#filterInfo .chip').count(), 0);
+    await click('.breakdown [data-cat="Groceries"]');
+    await click('[data-unfilter-cat="Groceries"]');
+    assert.equal(await page.locator('#filterInfo .chip').count(), 0);
+    await click('#filter');
+    await page.locator('dialog .tags label', { hasText: 'Groceries' }).click();
+    await click('#go');
+    await tab('review');
+    assert.equal(await page.locator('.breakdown [data-cat="Groceries"][aria-pressed="true"]').count(), 1);
+    await click('.breakdown [data-cat="Groceries"]');
+    assert.equal(await page.locator('#filterInfo .chip').count(), 0);
     await page.setInputFiles('#files', current);
     await page.waitForSelector('#accept');
     assert.ok(await page.isDisabled('#accept'));
@@ -109,7 +128,7 @@ const previous = file(
     await page.waitForSelector('#sample', { state: 'hidden' });
     assert.match(await text('#review'), /Arts & crafts/);
     await page.setViewportSize({ width: 375, height: 840 });
-    for (const section of ['review', 'ledger', 'invest', 'insights']) {
+    for (const section of ['review', 'compare', 'ledger', 'invest', 'insights']) {
       await tab(section);
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
