@@ -20,7 +20,8 @@ const amount = (cents, digits = 2) =>
   }).format(cents / 100);
 const number = (cents) => (cents / 100).toFixed(2);
 const signed = (cents) => (cents > 0 ? '+' : '') + amount(cents);
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) =>
+  `${n} ${n === 1 ? word : word.endsWith('y') && !/[aeiou]y$/i.test(word) ? word.slice(0, -1) + 'ies' : word + 's'}`;
 const delta = (a, b, valid = true) =>
   !valid
     ? '—'
