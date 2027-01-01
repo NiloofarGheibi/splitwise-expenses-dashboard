@@ -172,7 +172,8 @@ const Ledger = (() => {
     const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
     const transport = /transport|\bcar\b/i.test(row.original);
     const media = /entertainment|tv\/phone\/internet/i.test(row.original);
-    if (generic || transport || media) {
+    const subScope = generic || media || /\b(services|utilities|life)\b/i.test(row.original);
+    if (subScope || transport) {
       const rules = [
         [
           /(?<![\p{L}\p{N}])(netflix|disney\+?|apple\s*tv\+?|paramount\+?|prime\s*video|hbo|wow|sky|dazn|crunchyroll|mubi|joyn|rtl\+)(?![\p{L}\p{N}])/iu,
@@ -180,7 +181,12 @@ const Ledger = (() => {
           generic || media,
         ],
         [
-          /(?<![\p{L}\p{N}])(spotify|apple\s*music|youtube\s*premium|amazon\s*prime|icloud|telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
+          /(?<![\p{L}\p{N}])((?:amex|american\s*express)\s*(?:monthly|annual|yearly|card|gold|platinum|green)?\s*(?:fees?|gebühr|gebuehr|jahresgebühr|jahresgebuehr|membership)|spotify|apple\s*(?:music|one)|youtube\s*premium|amazon\s*prime|audible|icloud|google\s*one|dropbox|onedrive|1password|bitwarden|chatgpt|openai|claude|notion|adobe|(?:microsoft|office)\s*365|patreon|substack|linkedin\s*premium)(?![\p{L}\p{N}])/iu,
+          'Subscriptions',
+          subScope,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
           'TV/Phone/Internet',
           generic,
         ],
