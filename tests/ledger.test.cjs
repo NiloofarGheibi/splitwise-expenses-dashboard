@@ -149,6 +149,13 @@ test('categorization suggestions cover Taxi, Toll, consolidation and everyday me
     ['2026-02-07,Diesel,Fuel,60.00,EUR,-30,30', 'Car'],
     ['2026-02-02,EasyPark,Car,6.50,EUR,-3.25,3.25', 'Parking'],
     ['2026-02-03,Telekom DSL,Other,45.00,EUR,-22.50,22.50', 'TV/Phone/Internet'],
+    ['2026-02-08,Netflix,TV/Phone/Internet,17.99,EUR,-9,9', 'Movies'],
+    ['2026-02-09,Apple TV+,Other,9.99,EUR,-5,5', 'Movies'],
+    ['2026-02-10,Paramount,Entertainment - Other,7.99,EUR,-4,4', 'Movies'],
+    ['2026-02-11,Nachzahlung Übernachtungssteuer,Mortgage,42.00,EUR,-21,21', 'Tax'],
+    ['2026-02-12,Tax,Mortgage,180.00,EUR,-90,90', 'Tax'],
+    ['2026-02-13,Mortgage payment,Mortgage,1200.00,EUR,-600,600', ''],
+    ['2026-02-14,Taxi to hotel,Other,25.00,EUR,-12.50,12.50', 'Taxi'],
     ['2026-02-04,bar bezahlt,Other,15.00,EUR,-7.50,7.50', ''],
     ['2026-02-05,Rail pass,Transportation,95.00,EUR,-47.50,47.50', ''],
   ];

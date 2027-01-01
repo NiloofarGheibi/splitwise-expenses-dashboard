@@ -158,15 +158,29 @@ const Ledger = (() => {
     if (/(?<![\p{L}\p{N}])(cash|atm|bargeld|geldautomat|withdrawal|abhebung)(?![\p{L}\p{N}])/iu.test(desc)) {
       return finish('Cash');
     }
+    if (
+      /^taxes$/i.test(current.trim()) ||
+      /(?<![\p{L}\p{N}])(tax|taxes|steuer(?:n|nachzahlung|berater|erklärung|erklaerung)?|[\p{L}]+steuer|kurtaxe|finanzamt)(?![\p{L}\p{N}])/iu.test(
+        desc,
+      )
+    ) {
+      return finish('Tax');
+    }
     if (/hotel|plane|flight/i.test(row.original)) return finish('Travel');
     if (/^dining out$/i.test(current.trim())) return finish('Dining');
     if (/^(gas\/fuel|gas|fuel)$/i.test(current.trim())) return finish('Car');
     const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
     const transport = /transport|\bcar\b/i.test(row.original);
-    if (generic || transport) {
+    const media = /entertainment|tv\/phone\/internet/i.test(row.original);
+    if (generic || transport || media) {
       const rules = [
         [
-          /(?<![\p{L}\p{N}])(netflix|spotify|disney\+?|apple\s*music|youtube\s*premium|amazon\s*prime|icloud|telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
+          /(?<![\p{L}\p{N}])(netflix|disney\+?|apple\s*tv\+?|paramount\+?|prime\s*video|hbo|wow|sky|dazn|crunchyroll|mubi|joyn|rtl\+)(?![\p{L}\p{N}])/iu,
+          'Movies',
+          generic || media,
+        ],
+        [
+          /(?<![\p{L}\p{N}])(spotify|apple\s*music|youtube\s*premium|amazon\s*prime|icloud|telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
           'TV/Phone/Internet',
           generic,
         ],
