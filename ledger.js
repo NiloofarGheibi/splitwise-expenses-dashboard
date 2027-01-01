@@ -160,6 +160,7 @@ const Ledger = (() => {
     }
     if (/hotel|plane|flight/i.test(row.original)) return finish('Travel');
     if (/^dining out$/i.test(current.trim())) return finish('Dining');
+    if (/^(gas\/fuel|gas|fuel)$/i.test(current.trim())) return finish('Car');
     const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
     const transport = /transport|\bcar\b/i.test(row.original);
     if (generic || transport) {
@@ -201,7 +202,7 @@ const Ledger = (() => {
         ],
         [
           /(?<![\p{L}\p{N}])(aral|shell|jet|esso|tankstelle|tanken|benzin|diesel|fuel|gas\s*station)(?![\p{L}\p{N}])/iu,
-          'Gas/fuel',
+          'Car',
           generic || transport,
         ],
         [

@@ -33,7 +33,7 @@
           <button id="manage">Data &amp; export</button>
           <button id="upload" class="primary">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m-4 4 4-4 4 4M3 13v4h14v-4" /></svg
-            >Import CSVs
+            ><span id="uploadLabel">Import CSVs</span>
           </button>
           <input hidden id="files" type="file" accept=".csv,text/csv" multiple />
           <input hidden id="restore" type="file" accept=".json" />
@@ -93,6 +93,7 @@
               <option value="">All expenses</option>
               <option value="suggest">With suggestions</option>
               <option value="changed">Corrected</option>
+              <option value="excluded">Excluded</option>
               <option value="payments">Transfers</option>
             </select>
           </div>

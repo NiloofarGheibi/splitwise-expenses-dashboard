@@ -268,6 +268,7 @@ function initialize() {
   if ([...$('currency').options].some((o) => o.value === 'EUR')) $('currency').value = 'EUR';
   refreshYears();
   $('sample').hidden = !sample;
+  $('uploadLabel').textContent = sample ? 'Import CSVs' : 'Add / Merge CSV';
   $('share').value = '50';
   $('rate').value = '5';
   $('inflation').value = '2';
@@ -730,20 +731,27 @@ function transactions() {
     ? `<div class="drilldown line"><button class="back" data-action="back"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5 7 10l5 5" /></svg>${backLabel}</button>${categories.length ? `<span class="note">Showing <strong>${h(categories.join(', '))}</strong></span>` : ''}</div>`
     : '';
   const transfers = $('show').value === 'payments',
+    showingExcluded = $('show').value === 'excluded',
     type = $('show').value;
   const paymentRows = L.select(
     rows.filter((r) => L.isPayment(r.original)),
     { ...scope, categories: [] },
   );
+  const excludedRows = L.select(
+    rows.filter((r) => !L.isPayment(r.original) && excluded.has(r)),
+    scope,
+  );
   listed = transfers
     ? paymentRows
-    : visible.filter((r) =>
-        type === 'suggest'
-          ? L.suggest(r)
-          : type === 'changed'
-            ? r.category !== (r.original || 'Uncategorized')
-            : true,
-      );
+    : showingExcluded
+      ? excludedRows
+      : visible.filter((r) =>
+          type === 'suggest'
+            ? L.suggest(r)
+            : type === 'changed'
+              ? r.category !== (r.original || 'Uncategorized')
+              : true,
+        );
   listed.sort((a, b) =>
     $('sort').value === 'cost'
       ? b.cents - a.cents
@@ -760,7 +768,7 @@ function transactions() {
   const listedSuggestions = listed.filter(L.suggest);
   const allSuggestions = rows.filter((r) => !L.isPayment(r.original) && L.suggest(r));
   const hasOtherYearSuggestions = allSuggestions.length > listedSuggestions.length;
-  const count = `<span>${listed.length.toLocaleString()} ${transfers ? 'transfers' : 'expenses'} · <strong>${amount(L.sum(listed))}</strong></span>`;
+  const count = `<span>${listed.length.toLocaleString()} ${transfers ? 'transfers' : showingExcluded ? 'excluded expenses' : 'expenses'} · <strong>${amount(L.sum(listed))}</strong></span>`;
   const pager = `<div class="line"><small>Page ${pageNumber + 1} of ${pages}</small><div class="actions">
     <button data-step="-1" ${pageNumber === 0 ? 'disabled' : ''}>Previous</button><button data-step="1" ${pageNumber + 1 === pages ? 'disabled' : ''}>Next</button></div></div>`;
   const suggestButtons = hasOtherYearSuggestions
@@ -769,33 +777,44 @@ function transactions() {
     : listedSuggestions.length
       ? `<button class="primary" data-action="applyAll">Apply all ${plural(listedSuggestions.length, 'suggestion')}</button>`
       : '';
-  const tools = `<div class="actions">${listed.length ? `<button data-action="all">${selectedRows.length === listed.length ? 'Clear selection' : 'Select all ' + listed.length}</button>` : ''}
+  const tools = showingExcluded
+    ? `<div class="actions">${listed.length ? `<button class="primary" data-action="restoreExcluded">Restore all ${listed.length}</button>` : ''}</div>`
+    : `<div class="actions">${listed.length ? `<button data-action="all">${selectedRows.length === listed.length ? 'Clear selection' : 'Select all ' + listed.length}</button>` : ''}
     ${
       editable
         ? `<button data-action="edit">Categorize ${selectedRows.length}</button>
     ${suggestCount ? `<button data-action="apply">Apply ${plural(suggestCount, 'suggestion')}</button>` : ''}
+    <button data-action="excludeSelected">Exclude ${selectedRows.length}</button>
     <button class="primary" data-action="simulate">Model ${plural(selectedRows.length, 'expense')}</button>`
         : suggestButtons
     }
     ${undo.length ? '<button data-action="undo">Undo last edit</button>' : ''}</div>`;
+  const readOnly = transfers || showingExcluded;
+  const headCols = [...(readOnly ? [] : ['']), 'Date', 'Description', 'Category', '#Cost', ...(transfers ? [] : [''])];
   $('transactions').innerHTML = `<div class="line">${count}${transfers ? '' : tools}</div>
-    <p class="note">${transfers ? 'Transfers stay separate from spending. Year, period, amount and search filters apply.' : 'Choose a category to edit it, or select several expenses. Suggestions use local rules.'}</p>
+    <p class="note">${transfers ? 'Transfers stay separate from spending. Year, period, amount and search filters apply.' : showingExcluded ? 'Temporarily excluded from totals and charts. Restore individual rows or restore all.' : 'Choose a category to edit it, exclude outliers from totals, or select several expenses.'}</p>
     ${table(
-      [...(transfers ? [] : ['']), 'Date', 'Description', 'Category', '#Cost'],
+      headCols,
       items
         .map((r, i) => {
           const index = i + pageNumber * viewSize;
+          const rowIndex = rows.indexOf(r);
           const suggestion = L.suggest(r);
-          return `<tr>${transfers ? '' : `<td><input aria-label="Select ${h(r.description)}" type="checkbox" data-row="${index}" ${selected.has(r) ? 'checked' : ''}></td>`}
-        <td>${r.date}</td><td>${h(r.description) || 'Untitled'}<small>${h(r.source)} · ${r.record}</small></td>
-        <td>${
-          transfers
+          const actionCell = transfers
+            ? ''
+            : showingExcluded
+              ? `<td class="txAct"><button class="link" data-restore-row="${rowIndex}">Restore</button></td>`
+              : `<td class="txAct"><button class="link txExclude" data-exclude="${rowIndex}">Exclude</button></td>`;
+          return `<tr>${readOnly ? '' : `<td class="txCheck"><input aria-label="Select ${h(r.description)}" type="checkbox" data-row="${index}" ${selected.has(r) ? 'checked' : ''}></td>`}
+        <td class="txDate">${r.date}</td><td class="txDesc">${h(r.description) || 'Untitled'}<small>${h(r.source)} · ${r.record}</small></td>
+        <td class="txCat">${
+          readOnly
             ? h(r.category)
             : `<button class="link" data-edit="${index}">${h(r.category)}</button>
         ${r.category !== (r.original || 'Uncategorized') ? `<small>Was ${h(r.original || 'Uncategorized')}</small>` : ''}
         ${suggestion ? `<button class="link" data-suggest="${index}">Use ${h(suggestion)}</button>` : ''}`
         }</td>
-        <td class="num">${amount(r.cents)}</td></tr>`;
+        <td class="num txCost">${amount(r.cents)}</td>${actionCell}</tr>`;
         })
         .join(''),
     )}${pages > 1 ? pager : ''}`;
@@ -1130,7 +1149,15 @@ function insights() {
     : '';
 
   // KPI metrics
+  const medianOf = (nums) => {
+    const sorted = [...nums].sort((a, b) => a - b);
+    if (!sorted.length) return 0;
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
   const monthlyAvg = monthCount ? total / monthCount : 0;
+  const visibleMonthTotals = activeMonths.map((ym) => L.sum(visible.filter((r) => r.date.startsWith(ym))));
+  const monthlyMedian = medianOf(visibleMonthTotals);
   const topCat = positiveGroups[0];
   const top3Share =
     positiveTotal > 0
@@ -1140,15 +1167,10 @@ function insights() {
     ? [...deltas].filter((d) => d.diff !== 0).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))
     : [];
   const biggestMover = movers[0];
-  const median = (() => {
-    const sorted = visible.map((r) => r.cents).sort((a, b) => a - b);
-    if (!sorted.length) return 0;
-    const mid = Math.floor(sorted.length / 2);
-    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  })();
+  const median = medianOf(visible.map((r) => r.cents));
 
   const kpis = `<div class="insightKpis">
-    <div class="kpiCard"><span class="kpiLabel">Monthly pace</span><strong>${monthCount ? amount(monthlyAvg, 0) + '/mo' : '—'}</strong><span class="kpiSub">${monthCount ? `50% share · ${amount(monthlyAvg / 2, 0)}/mo` : 'No active months'}</span></div>
+    <div class="kpiCard"><span class="kpiLabel">Median monthly pace</span><strong>${monthCount ? amount(monthlyMedian, 0) + '/mo' : '—'}</strong><span class="kpiSub">${monthCount ? `50% share · ${amount(monthlyMedian / 2, 0)}/mo` : 'No active months'}</span></div>
     <div class="kpiCard"><span class="kpiLabel">Top category</span><strong>${topCat ? h(topCat.category) : '—'}</strong><span class="kpiSub">${topCat ? `${amount(topCat.cents, 0)} · ${Math.round((topCat.cents * 100) / Math.max(1, positiveTotal))}% of spend` : 'No positive spend'}</span></div>
     <div class="kpiCard"><span class="kpiLabel">Top 3 share</span><strong>${positiveGroups.length ? top3Share + '%' : '—'}</strong><span class="kpiSub">${plural(groups.length, 'category')} · ${plural(visible.length, 'expense')}</span></div>
     <div class="kpiCard"><span class="kpiLabel">${biggestMover ? `Biggest YoY move` : 'Median expense'}</span><strong class="${biggestMover ? (biggestMover.diff > 0 ? 'up' : 'down') : ''}">${biggestMover ? signed(biggestMover.diff) : visible.length ? amount(median) : '—'}</strong><span class="kpiSub">${biggestMover ? `${h(biggestMover.category)} vs ${focusYear - 1}` : `Across ${plural(monthCount, 'month')}`}</span></div>
@@ -1198,85 +1220,128 @@ function insights() {
     }
   </div>`;
 
-  // Chart 2: Trade Republic style monthly trend SVG line chart
-  const monthSeries = (() => {
-    if (scope.year) {
-      return monthNames.map((name, i) => {
-        const key = `${scope.year}-${String(i + 1).padStart(2, '0')}`;
-        const items = visible.filter((r) => r.date.startsWith(key));
-        return { label: name, full: key, cents: L.sum(items), hasData: items.length > 0 };
-      });
-    }
-    return activeMonths.slice(-18).map((ym) => {
-      const items = visible.filter((r) => r.date.startsWith(ym));
-      return {
-        label: `${monthNames[Number(ym.slice(5)) - 1]} ${ym.slice(2, 4)}`,
-        full: ym,
-        cents: L.sum(items),
-        hasData: true,
-      };
-    });
-  })();
-  const plottedPoints = monthSeries.filter((p) => p.hasData);
+  // Chart 2: Two-year Monthly Pace SVG line chart (current year vs previous year + median line)
+  const prevYear = Number(focusYear) - 1;
+  const paceMonths = monthNames.map((name, i) => {
+    const m = String(i + 1).padStart(2, '0');
+    const curItems = current.filter((r) => r.date.slice(5, 7) === m);
+    const prevItems = previous.filter((r) => r.date.slice(5, 7) === m);
+    return {
+      label: name,
+      curHas: comparison.currentMonths.includes(m),
+      prevHas: comparison.priorMonths.includes(m),
+      cur: L.sum(curItems),
+      prev: L.sum(prevItems),
+    };
+  });
+  const curPoints = paceMonths.filter((p) => p.curHas);
+  const prevPoints = paceMonths.filter((p) => p.prevHas);
   const lineCard = (() => {
-    if (!plottedPoints.length) {
+    if (!curPoints.length && !prevPoints.length) {
       return `<div class="panel"><h2>Monthly pace</h2><p class="note">No monthly spending data in this selection.</p></div>`;
     }
     const W = 460,
-      H = 148,
-      padX = 14,
+      H = 152,
+      padX = 16,
       padY = 18;
-    const vals = monthSeries.map((p) => Math.max(0, p.cents));
-    const maxV = Math.max(100, ...vals);
-    const avgM = plottedPoints.reduce((s, p) => s + p.cents, 0) / plottedPoints.length;
-    const xOf = (i) =>
-      monthSeries.length === 1
-        ? W / 2
-        : padX + (i * (W - padX * 2)) / Math.max(1, monthSeries.length - 1);
-    const yOf = (v) => padY + (1 - Math.max(0, v) / maxV) * (H - padY * 2);
-    const coords = monthSeries.map((p, i) => [xOf(i), yOf(p.cents), p]);
-    const poly = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
-    const area =
-      coords.length > 1
-        ? `M ${coords[0][0].toFixed(1)},${H - padY} L ${coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ')} L ${coords.at(-1)[0].toFixed(1)},${H - padY} Z`
-        : '';
-    const avgY = yOf(avgM);
-    const peak = [...plottedPoints].sort((a, b) => b.cents - a.cents)[0];
-    const low = [...plottedPoints].sort((a, b) => a.cents - b.cents)[0];
-    const peakIdx = monthSeries.indexOf(peak);
-    const dots = coords
-      .filter(([, , p]) => p.hasData)
-      .map(([x, y, p], idx) => {
-        const isPeak = monthSeries.indexOf(p) === peakIdx;
-        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isPeak ? 4.5 : 2.5}" fill="#ffffff"><title>${p.full}: ${amount(p.cents)}</title></circle>`;
+    const allVals = [
+      ...curPoints.map((p) => Math.max(0, p.cur)),
+      ...prevPoints.map((p) => Math.max(0, p.prev)),
+    ];
+    const maxV = Math.max(100, ...allVals);
+    const curMedian = medianOf(curPoints.map((p) => p.cur));
+    const prevMedian = prevPoints.length ? medianOf(prevPoints.map((p) => p.prev)) : null;
+    const xOf = (i) => padX + (i * (W - padX * 2)) / 11;
+    const yOf = (v) => padY + (1 - Math.max(0, v) / maxV) * (H - padY * 2 - 10);
+
+    const buildSegments = (key, hasKey) => {
+      const segs = [];
+      let seg = [];
+      paceMonths.forEach((p, i) => {
+        if (p[hasKey]) seg.push([xOf(i), yOf(p[key]), p, i]);
+        else if (seg.length) {
+          segs.push(seg);
+          seg = [];
+        }
+      });
+      if (seg.length) segs.push(seg);
+      return segs;
+    };
+    const curSegs = buildSegments('cur', 'curHas');
+    const prevSegs = buildSegments('prev', 'prevHas');
+    const baseY = H - padY - 10;
+
+    const prevLines = prevSegs
+      .filter((s) => s.length > 1)
+      .map(
+        (s) =>
+          `<polyline points="${s.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity="0.9" />`,
+      )
+      .join('');
+    const curAreas = curSegs
+      .filter((s) => s.length > 1)
+      .map(
+        (s) =>
+          `<path d="M ${s[0][0].toFixed(1)},${baseY} L ${s.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ')} L ${s.at(-1)[0].toFixed(1)},${baseY} Z" fill="url(#trFill)" />`,
+      )
+      .join('');
+    const curLines = curSegs
+      .filter((s) => s.length > 1)
+      .map(
+        (s) =>
+          `<polyline points="${s.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" />`,
+      )
+      .join('');
+
+    const peak = curPoints.length ? [...curPoints].sort((a, b) => b.cur - a.cur)[0] : null;
+    const low = curPoints.length ? [...curPoints].sort((a, b) => a.cur - b.cur)[0] : null;
+    const prevDots = prevSegs
+      .flat()
+      .map(
+        ([x, y, p]) =>
+          `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#60a5fa"><title>${prevYear} ${p.label}: ${amount(p.prev)}</title></circle>`,
+      )
+      .join('');
+    const curDots = curSegs
+      .flat()
+      .map(
+        ([x, y, p]) =>
+          `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p === peak ? 4.4 : 2.8}" fill="#ffffff"><title>${focusYear} ${p.label}: ${amount(p.cur)}${p.prevHas ? ` (${prevYear}: ${amount(p.prev)})` : ''}</title></circle>`,
+      )
+      .join('');
+    const medY = curPoints.length ? yOf(curMedian) : null;
+    const xLabels = monthNames
+      .filter((_, i) => i % 2 === 0 || i === 11)
+      .map((label) => {
+        const i = monthNames.indexOf(label);
+        return `<text x="${xOf(i).toFixed(1)}" y="${H - 2}" text-anchor="middle" fill="#7c7c85" font-size="10">${label}</text>`;
       })
       .join('');
-    const xLabels =
-      monthSeries.length <= 12
-        ? monthSeries
-            .filter((_, i) => monthSeries.length <= 6 || i % 2 === 0 || i === monthSeries.length - 1)
-            .map((p) => {
-              const i = monthSeries.indexOf(p);
-              return `<text x="${xOf(i).toFixed(1)}" y="${H - 2}" text-anchor="middle" fill="#7c7c85" font-size="10">${h(p.label)}</text>`;
-            })
-            .join('')
-        : [0, Math.floor(monthSeries.length / 2), monthSeries.length - 1]
-            .map(
-              (i) =>
-                `<text x="${xOf(i).toFixed(1)}" y="${H - 2}" text-anchor="${i === 0 ? 'start' : i === monthSeries.length - 1 ? 'end' : 'middle'}" fill="#7c7c85" font-size="10">${h(monthSeries[i].label)}</text>`,
-            )
-            .join('');
+
     return `<div class="panel">
-      <div class="line"><h2>Monthly pace</h2><span class="note">Avg ${amount(avgM, 0)}/mo</span></div>
-      <svg viewBox="0 0 ${W} ${H}" class="lineSvg" role="img" aria-label="Monthly spending trend">
-        <defs><linearGradient id="trFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>
-        <line x1="${padX}" y1="${avgY.toFixed(1)}" x2="${W - padX}" y2="${avgY.toFixed(1)}" stroke="#34343c" stroke-dasharray="3 4" stroke-width="1" />
-        ${area ? `<path d="${area}" fill="url(#trFill)" />` : ''}
-        ${coords.length > 1 ? `<polyline points="${poly}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />` : ''}
-        ${dots}
+      <div class="line">
+        <h2>Monthly pace</h2>
+        <div class="paceLegend">
+          <span class="legCur">${focusYear}</span>
+          ${prevPoints.length ? `<span class="legPrev">${prevYear}</span>` : ''}
+          ${curPoints.length ? `<span class="legMed">Median ${amount(curMedian, 0)}</span>` : ''}
+        </div>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" class="lineSvg" role="img" aria-label="Monthly spending pace comparing ${focusYear} and ${prevYear} with ${focusYear} median">
+        <defs><linearGradient id="trFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>
+        ${medY !== null ? `<line x1="${padX}" y1="${medY.toFixed(1)}" x2="${W - padX}" y2="${medY.toFixed(1)}" stroke="#e0b354" stroke-dasharray="4 4" stroke-width="1.3" opacity="0.85" />` : ''}
+        ${curAreas}
+        ${prevLines}
+        ${curLines}
+        ${prevDots}
+        ${curDots}
         ${xLabels}
       </svg>
-      <div class="line lineMeta"><span class="note">Peak · <strong>${h(peak.label)}</strong> (${amount(peak.cents, 0)})</span><span class="note">Lowest · <strong>${h(low.label)}</strong> (${amount(low.cents, 0)})</span></div>
+      <div class="line lineMeta">
+        ${peak ? `<span class="note">Peak · <strong>${peak.label}</strong> (${amount(peak.cur, 0)})</span>` : ''}
+        ${curPoints.length ? `<span class="note">Median · <strong>${amount(curMedian, 0)}</strong>${prevMedian !== null ? ` vs ${amount(prevMedian, 0)} (${prevYear})` : ''}</span>` : ''}
+        ${low ? `<span class="note">Lowest · <strong>${low.label}</strong> (${amount(low.cur, 0)})</span>` : ''}
+      </div>
     </div>`;
   })();
 
@@ -1365,6 +1430,7 @@ function insights() {
     period: scope.year || 'All years',
     monthsWithExpenses: activeMonths,
     netGroupSpending: Number(number(total)),
+    monthlyMedian: Number(number(monthlyMedian)),
     monthlyAverage: Number(number(monthlyAvg)),
     categories: groups.map(({ category, count, net }) => ({ category, count, net })),
     comparison: comparable
@@ -1464,7 +1530,7 @@ function insights() {
 }
 async function preview(files) {
   if (!files.length) return;
-  const base = sample ? [] : rows;
+  const hasExisting = !sample && rows.length > 0;
   const reports = [];
   dialog('Reading CSV files', '<p>Checking dates, currencies and overlaps…</p>');
   const request = (pending = {});
@@ -1478,7 +1544,8 @@ async function preview(files) {
   }
   if (pending !== request || !$('modal').open) return;
   const batches = reports.map((r) => r.rows);
-  const merged = L.merge(base, batches);
+  const mergedWithExisting = L.merge(hasExisting ? rows : [], batches);
+  const replacedOnly = L.merge([], batches);
   const incoming = batches.flat();
   const rejected = reports.flatMap((r) => r.errors).length;
   const errors = reports
@@ -1486,38 +1553,67 @@ async function preview(files) {
     .join('');
   dialog(
     'Review import',
-    `<p>${sample ? 'Importing replaces the sample data.' : 'Valid records will be added to your saved history.'}</p>
+    `${
+      hasExisting
+        ? `<div class="importModes" role="radiogroup" aria-label="Import mode">
+            <label class="modeOption"><input type="radio" name="importMode" value="merge" checked><span><strong>Merge with existing data</strong><small>Add new rows to your existing ${rows.length.toLocaleString()} rows, skip duplicates, and keep category corrections.</small></span></label>
+            <label class="modeOption"><input type="radio" name="importMode" value="replace"><span><strong>Replace existing data</strong><small>Start fresh using only the uploaded CSV file(s).</small></span></label>
+          </div>`
+        : '<p>Importing replaces the sample data.</p>'
+    }
     ${table(['File', 'Years', '#Valid', '#Skipped'], reports.map((r) => `<tr><td>${h(r.name)}</td><td>${L.years(r.rows).join(', ')}</td><td class="num">${r.rows.length}</td><td class="num">${r.errors.length}</td></tr>`).join(''))}
     <p>${L.unique(incoming.map((r) => r.currency)).join(', ')} · ${plural(incoming.filter((r) => L.isPayment(r.original)).length, 'transfer')} · ${plural(
       reports.reduce((n, r) => n + r.footers, 0),
       'balance footer',
     )} ignored</p>
     ${rejected ? `<div class="notice">${plural(rejected, 'invalid record or file')} will be skipped. First issues by file${errors}</div>` : ''}
-    ${
-      merged.overlaps
-        ? `<p>${plural(merged.overlaps, 'overlapping row')} matched by date, description, original category, cost, currency and participant balances. Existing corrections take priority.</p>
-      <label class="check"><input type="checkbox" id="keep">Keep overlapping rows as separate purchases</label>`
-        : ''
-    }
+    <div id="overlapWrap"></div>
     <label class="check"><input type="checkbox" id="saveLocal" ${remember ? 'checked' : ''} ${remember ? 'disabled' : ''}>Remember history and corrections in this browser</label>
     <small>Browser storage is local and unencrypted. Keep a separate backup.</small>
     <div class="actions"><button id="accept" class="primary"></button><button data-action="close">Cancel</button></div>`,
   );
-  const change = () => {
-    const n = $('keep')?.checked ? incoming.length : merged.added;
-    $('accept').textContent = n ? 'Import ' + plural(n, 'row') : 'No new rows';
+  const currentMode = () =>
+    hasExisting && document.querySelector('input[name="importMode"]:checked')?.value === 'replace'
+      ? 'replace'
+      : 'merge';
+  const activeMerge = () => (currentMode() === 'replace' ? replacedOnly : mergedWithExisting);
+  const updateAction = () => {
+    const mode = currentMode();
+    const m = activeMerge();
+    const n = $('keep')?.checked ? incoming.length : m.added;
+    $('accept').textContent = !n
+      ? 'No new rows'
+      : hasExisting && mode === 'merge'
+        ? 'Merge ' + plural(n, 'new row')
+        : hasExisting && mode === 'replace'
+          ? 'Replace with ' + plural(n, 'row')
+          : 'Import ' + plural(n, 'row');
     $('accept').disabled = !n;
   };
-  if ($('keep')) $('keep').onchange = change;
-  change();
+  const renderOverlap = () => {
+    const m = activeMerge();
+    $('overlapWrap').innerHTML = m.overlaps
+      ? `<p>${plural(m.overlaps, 'overlapping row')} matched by date, description, original category, cost, currency and participant balances.${hasExisting && currentMode() === 'merge' ? ' Existing corrections take priority.' : ''}</p>
+        <label class="check"><input type="checkbox" id="keep">Keep overlapping rows as separate purchases</label>`
+      : '';
+    if ($('keep')) $('keep').onchange = updateAction;
+    updateAction();
+  };
+  for (const radio of document.querySelectorAll('input[name="importMode"]')) radio.onchange = renderOverlap;
+  renderOverlap();
   $('accept').onclick = () => {
-    const result = $('keep')?.checked ? L.merge(base, batches, true) : merged;
+    const mode = currentMode();
+    const base = hasExisting && mode === 'merge' ? rows : [];
+    const keep = Boolean($('keep')?.checked);
+    const result = keep ? L.merge(base, batches, true) : activeMerge();
     rows = result.rows;
     sample = false;
     remember = $('saveLocal').checked;
     closeDialog();
     notice(
-      `Imported ${result.added} rows. ${incoming.length - result.added} overlaps and ${rejected} invalid records or files skipped.`,
+      hasExisting && mode === 'merge'
+        ? `Merged ${result.added} new rows (${rows.length.toLocaleString()} total). ${incoming.length - result.added} overlaps and ${rejected} invalid records skipped.`
+        : `Imported ${result.added} rows. ${incoming.length - result.added} overlaps and ${rejected} invalid records or files skipped.`,
     );
     initialize();
   };
@@ -1542,7 +1638,7 @@ function manage() {
     'Data & export',
     `<p>${sample ? 'Sample history only. ' : ''}Each yearly CSV includes all rows, currencies, transfers, original categories, and your corrected categories — ready to import into Google Sheets (<strong>File → Import</strong>) or Excel.</p>
     ${table(['Year', '#Rows', '#Corrected', ''], annual)}
-    <div class="actions"><button class="primary" id="backup">Download backup</button><button id="recover">Restore backup</button></div>
+    <div class="actions"><button class="primary" id="backup">Download backup</button><button id="recover">Restore backup</button><button id="addCsv">${sample ? 'Import CSVs' : 'Add / merge CSV'}</button></div>
     ${
       sample
         ? ''
@@ -1553,6 +1649,7 @@ function manage() {
   $('backup').onclick = () =>
     download((sample ? 'sample-' : '') + 'splitwise-backup.json', backup(), 'application/json');
   $('recover').onclick = () => $('restore').click();
+  $('addCsv').onclick = () => $('files').click();
   if ($('persist'))
     $('persist').onclick = () => {
       remember = true;
@@ -1751,6 +1848,11 @@ document.addEventListener('click', (event) => {
     resetSelection();
     render();
   }
+  if (d.restoreRow !== undefined) {
+    excluded.delete(rows[d.restoreRow]);
+    resetSelection();
+    render();
+  }
   if (d.step) {
     pageNumber += Number(d.step);
     transactions();
@@ -1809,6 +1911,22 @@ document.addEventListener('click', (event) => {
     case 'applyAllYears': {
       const items = rows.filter((r) => !L.isPayment(r.original) && L.suggest(r));
       if (items.length) correct(items, L.suggest);
+      break;
+    }
+    case 'excludeSelected': {
+      const items = [...selected];
+      for (const r of items) excluded.add(r);
+      resetSelection();
+      notice(`Excluded ${plural(items.length, 'expense')} from totals. View Excluded in Transactions or clear the chip to restore.`);
+      render();
+      break;
+    }
+    case 'restoreExcluded': {
+      const items = [...listed];
+      for (const r of items) excluded.delete(r);
+      resetSelection();
+      notice(`Restored ${plural(items.length, 'excluded expense')}.`);
+      render();
       break;
     }
     case 'undo':

@@ -1249,6 +1249,82 @@ tr.dropAfter td {
   color: #ffffff;
   font-weight: 600;
 }
+.paceLegend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.paceLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.paceLegend span:before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.legCur:before {
+  background: #ffffff;
+}
+.legPrev:before {
+  background: #60a5fa;
+}
+.legMed:before {
+  width: 12px;
+  height: 0;
+  border-top: 2px dashed #e0b354;
+}
+.importModes {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.modeOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #2a2a30;
+  background: var(--surface);
+  cursor: pointer;
+}
+.modeOption:has(:checked) {
+  border-color: #ffffff;
+  background: #17171c;
+}
+.modeOption input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.modeOption span {
+  display: grid;
+  gap: 2px;
+}
+.modeOption strong {
+  color: #ffffff;
+  font-size: 14px;
+}
+.txExclude {
+  color: var(--muted);
+  font-size: 13px;
+}
+.txExclude:hover {
+  color: #ffffff;
+}
+.txAct {
+  text-align: right;
+  white-space: nowrap;
+}
 .driverGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1734,26 +1810,26 @@ tr.dropAfter td {
     border: 0;
     padding: 0;
   }
-  #transactions td:has(input) {
+  #transactions td.txCheck {
     grid-column: 1;
     grid-row: 1/4;
     padding-top: 4px;
   }
-  #transactions td:nth-last-child(4) {
+  #transactions td.txDate {
     grid-column: 2;
     grid-row: 2;
     color: var(--muted);
   }
-  #transactions td:nth-last-child(3) {
+  #transactions td.txDesc {
     grid-column: 2;
     grid-row: 1;
     font-weight: 550;
     font-size: 15px;
   }
-  #transactions td:nth-last-child(3) small {
+  #transactions td.txDesc small {
     display: none;
   }
-  #transactions td:nth-last-child(2) {
+  #transactions td.txCat {
     grid-column: 2/-1;
     grid-row: 3;
     display: flex;
@@ -1761,11 +1837,15 @@ tr.dropAfter td {
     gap: 4px 12px;
     align-items: center;
   }
-  #transactions td:last-child {
+  #transactions td.txCost {
     grid-column: 3;
     grid-row: 1;
     font-weight: 570;
     font-size: 15px;
+  }
+  #transactions td.txAct {
+    grid-column: 3;
+    grid-row: 2;
   }
   #transactions td .link {
     display: inline-flex;
