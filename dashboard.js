@@ -22,14 +22,15 @@ const number = (cents) => (cents / 100).toFixed(2);
 const signed = (cents) => (cents > 0 ? '+' : '') + amount(cents);
 const plural = (n, word) =>
   `${n} ${n === 1 ? word : word.endsWith('y') && !/[aeiou]y$/i.test(word) ? word.slice(0, -1) + 'ies' : word + 's'}`;
-const delta = (a, b, valid = true) =>
-  !valid
-    ? '—'
-    : b <= 0
-      ? b === 0 && a > 0
-        ? 'New'
-        : '—'
-      : `<span class="${a > b ? 'up' : a < b ? 'down' : ''}">${a > b ? '+' : ''}${(((a - b) * 100) / b).toFixed(1)}%</span>`;
+const delta = (a, b, valid = true) => {
+  if (!valid) return '—';
+  if (b <= 0) return b === 0 && a > 0 ? 'New' : '—';
+  const pct = ((a - b) * 100) / b;
+  const label = pct >= 1000 ? `${(a / b).toFixed(1)}×` : `${a > b ? '+' : ''}${pct.toFixed(1)}%`;
+  return `<span class="${a > b ? 'up' : a < b ? 'down' : ''}"${pct >= 1000 ? ` title="+${pct.toFixed(1)}%"` : ''}>${label}</span>`;
+};
+const infoTip = (text) =>
+  `<button type="button" class="infoTip" data-tip="${h(text)}" aria-label="${h(text)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v3.6M8 4.9h.01" /></svg></button>`;
 const bar = (v, limit) =>
   `<span class="track"><i style="width:${Math.max(0, (100 * v) / Math.max(1, limit))}%"></i></span>`;
 const stats = (items) =>
@@ -389,7 +390,14 @@ function history() {
   );
   const limit = Math.max(0, ...totals.values());
   return `<div class="panel"><h2>Year by year</h2><div class="history">${table(
-    ['Year', '#Spending', '#YoY'],
+    [
+      'Year',
+      '#Spending',
+      '#YoY' +
+        infoTip(
+          'Change vs previous calendar year: (current − prior) ÷ prior. Jumps above +999% show as a multiple (e.g. 12.5×).',
+        ),
+    ],
     years
       .map((y) => {
         const v = totals.get(y),
@@ -420,7 +428,17 @@ function overview() {
   const draggable = ordered.length > 1;
   const max = Math.max(...ordered.map((d) => d.now), 1);
   const breakdown = table(
-    ['Category', '', `#${focusYear}`, `#${old}`, '#Change', '#YoY'],
+    [
+      'Category',
+      '',
+      `#${focusYear}`,
+      `#${old}`,
+      '#Change',
+      '#YoY' +
+        infoTip(
+          'Change vs prior year: (current − prior) ÷ prior. Jumps above +999% show as a multiple (e.g. 32.7×). "New" means €0 prior.',
+        ),
+    ],
     ordered
       .map((d) => {
         const active = categories.includes(d.category);
@@ -616,7 +634,15 @@ function compareView() {
     const head = [
       'Category',
       ...multi.years.map((y) => '#' + y),
-      ...(showSpan ? ['Trend', `#${multi.years[0]} → ${multi.years.at(-1)}`] : []),
+      ...(showSpan
+        ? [
+            'Trend',
+            `#${multi.years[0]} → ${multi.years.at(-1)}` +
+              infoTip(
+                `Total cumulative change from ${multi.years[0]} to ${multi.years.at(-1)}: (${multi.years.at(-1)} − ${multi.years[0]}) ÷ ${multi.years[0]}. Jumps above +999% show as a multiple.`,
+              ),
+          ]
+        : []),
     ];
     const bodyRows = orderedSeries
       .map((s) => {
@@ -648,7 +674,7 @@ function compareView() {
         <h2>Categories · ${plural(multi.years.length, 'year')}</h2>
         <div class="actions">
           ${categoryOrder.length ? '<button class="link" data-action="resetOrder">Reset order</button>' : ''}
-          <label class="check"><input type="checkbox" id="compareYoY" ${compareShowYoY ? 'checked' : ''}>Show YoY %</label>
+          <span class="yoyToggle"><label class="check"><input type="checkbox" id="compareYoY" ${compareShowYoY ? 'checked' : ''}>Show YoY %</label>${infoTip('Step change under each year vs the previous selected year. Jumps above +999% show as a multiple (e.g. 32.7×).')}</span>
         </div>
       </div>
       <div class="scroller compareTable">
