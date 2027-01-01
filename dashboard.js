@@ -443,7 +443,7 @@ function overview() {
       render();
     };
 }
-function defaultCompareYears(availableYears) {
+function defaultCompareYears(availableYears, limit = 4) {
   const periodMonths = scope.period ? (scope.period.startsWith('Q') ? 3 : 1) : 12;
   const substantial =
     periodMonths > 1
@@ -452,7 +452,7 @@ function defaultCompareYears(availableYears) {
         )
       : availableYears;
   const pool = substantial.length >= 2 ? substantial : availableYears;
-  return new Set(pool.slice(-4));
+  return new Set(limit === 'all' ? availableYears : pool.slice(-limit));
 }
 function compareView() {
   const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
@@ -474,9 +474,26 @@ function compareView() {
     .map((y) => {
       const active = compareSelection.has(y);
       const count = monthCount(y);
-      return `<button class="yearPill${active ? ' selected' : ''}" data-compare-year="${y}" aria-pressed="${active}"><strong>${y}</strong><span>${count}/${periodMonths} mo</span></button>`;
+      const partial = count < periodMonths;
+      return `<button class="yearPill${active ? ' selected' : ''}" data-compare-year="${y}" aria-pressed="${active}" title="${y} · ${count}/${periodMonths} months"><strong>${y}</strong>${partial ? `<span class="partialTag">${count}m</span>` : ''}</button>`;
     })
     .join('');
+
+  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+  const presetDefs = [
+    ...(availableYears.length > 3 ? [['3', '3Y', defaultCompareYears(availableYears, 3)]] : []),
+    ...(availableYears.length > 4 ? [['4', '4Y', defaultCompareYears(availableYears, 4)]] : []),
+    ...(availableYears.length > 5 ? [['5', '5Y', defaultCompareYears(availableYears, 5)]] : []),
+    ...(availableYears.length > 1 ? [['all', 'All', new Set(availableYears)]] : []),
+  ];
+  const presets = presetDefs.length
+    ? `<div class="presets" role="group" aria-label="Quick year ranges">${presetDefs
+        .map(([key, label, set]) => {
+          const active = sameSet(compareSelection, set);
+          return `<button class="presetBtn${active ? ' active' : ''}" data-compare-preset="${key}" aria-pressed="${active}">${label}</button>`;
+        })
+        .join('')}</div>`
+    : '';
 
   const incomplete = multi.years.filter((y) => (multi.monthsByYear[y]?.length || 0) < periodMonths);
   const spark = (values) => {
@@ -496,28 +513,81 @@ function compareView() {
     const spotlightRow = compareFocus ? orderedSeries.find((s) => s.category === compareFocus) : null;
     const barValues = spotlightRow ? spotlightRow.values : multi.totals;
     const barMax = Math.max(100, ...barValues.map((v) => Math.max(0, v)));
-    const barCols = multi.years
+    const avgVal = barValues.reduce((a, b) => a + b, 0) / barValues.length;
+    const avgPct = Math.max(0, Math.min(100, (Math.max(0, avgVal) * 100) / barMax));
+    const compactAvg = new Intl.NumberFormat('en-IE', {
+      style: 'currency',
+      currency: $('currency').value || 'EUR',
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(avgVal / 100);
+    const latest = barValues.at(-1);
+    const first = barValues[0];
+    const spanDelta = multi.years.length >= 2 ? delta(latest, first, multi.comparable) : '';
+
+    const topForYear = (yi) => {
+      if (spotlightRow) {
+        const share = multi.totals[yi] > 0 ? Math.round((barValues[yi] * 100) / multi.totals[yi]) : 0;
+        return `${h(compareFocus)} · ${amount(barValues[yi])}${share ? `<br>${share}% of ${multi.years[yi]} total` : ''}`;
+      }
+      const topCats = [...multi.series]
+        .filter((s) => s.values[yi] > 0)
+        .sort((a, b) => b.values[yi] - a.values[yi])
+        .slice(0, 3);
+      return (
+        `<strong>${multi.years[yi]} · ${amount(barValues[yi])}</strong>` +
+        (topCats.length
+          ? '<br>' + topCats.map((s) => `${h(s.category)}: ${amount(s.values[yi], 0)}`).join('<br>')
+          : '')
+      );
+    };
+
+    const barSlots = multi.years
       .map((y, i) => {
         const v = barValues[i];
-        const pct = Math.max(0, (Math.max(0, v) * 100) / barMax);
-        const yoy = i === 0 ? 'Baseline' : delta(v, barValues[i - 1], multi.comparable);
-        return `<div class="compareCol">
-          <span class="compareVal">${amount(v)}</span>
-          <div class="compareBarWrap"><div class="compareBar" style="height:${pct}%"></div></div>
+        const pct = Math.max(2, (Math.max(0, v) * 100) / barMax);
+        return `<div class="compareBarSlot" tabindex="0" aria-label="${y}: ${amount(v)}">
+          <div class="compareBar" style="height:${pct}%">
+            <span class="compareVal">${amount(v, multi.years.length > 5 ? 0 : 2)}</span>
+          </div>
+          <span class="tip">${topForYear(i)}</span>
+        </div>`;
+      })
+      .join('');
+    const barLabels = multi.years
+      .map((y, i) => {
+        const v = barValues[i];
+        const yoy = i === 0 ? '' : delta(v, barValues[i - 1], multi.comparable);
+        return `<div class="compareLabel">
           <span class="compareYr">${y}</span>
           <span class="compareYoY">${yoy}</span>
         </div>`;
       })
       .join('');
+
     chartHtml = `<div class="compareChart">
-      <div class="line">
-        <h3>${compareFocus ? h(compareFocus) : 'Total spending'} · ${multi.years[0]}${multi.years.length > 1 ? '–' + multi.years.at(-1) : ''}</h3>
+      <div class="line compareHead">
+        <div>
+          <span class="heroEyebrow">${compareFocus ? h(compareFocus) : 'Total spending'} · ${multi.years[0]}${multi.years.length > 1 ? '–' + multi.years.at(-1) : ''}</span>
+          <div class="compareHero">
+            <strong>${amount(latest)}</strong>
+            <span class="heroYear">${multi.years.at(-1)}</span>
+            ${spanDelta ? `<span class="heroDelta">${spanDelta} <span class="heroMuted">vs ${multi.years[0]}</span></span>` : ''}
+            ${multi.years.length >= 2 ? `<span class="heroMuted">· Avg ${amount(avgVal, 0)}/yr</span>` : ''}
+          </div>
+        </div>
         <div class="actions">
           ${compareFocus ? `<button class="link" data-focus-cat="">Show total</button><button class="link" data-compare-ledger="${h(compareFocus)}">View transactions</button>` : ''}
         </div>
       </div>
-      <div class="compareBars">${barCols}</div>
-      ${incomplete.length ? `<p class="note">${compareMatched && multi.years.length > 1 ? `Only the ${plural(multi.shared.length, 'shared active month')} across all selected years are counted.` : `Partial coverage in ${incomplete.join(', ')}. Use Match months for an apples-to-apples comparison.`}</p>` : ''}
+      <div class="compareChartScroll">
+        <div class="compareStage" style="--cols:${multi.years.length}">
+          ${multi.years.length >= 2 && avgVal > 0 ? `<span class="avgLine" style="bottom:${avgPct}%"><span>Avg ${compactAvg}</span></span>` : ''}
+          ${barSlots}
+        </div>
+        <div class="compareFoot" style="--cols:${multi.years.length}">${barLabels}</div>
+      </div>
+      ${incomplete.length ? `<p class="note">${compareMatched && multi.years.length > 1 ? `Counting only the ${plural(multi.shared.length, 'shared active month')} across all selected years.` : `Partial data in ${incomplete.join(', ')} — enable Match months for an apples-to-apples comparison.`}</p>` : ''}
     </div>`;
 
     const showSpan = multi.years.length >= 2;
@@ -538,7 +608,7 @@ function compareView() {
         const spanCells = showSpan
           ? `<td>${spark(s.values)}</td><td class="num">${delta(s.last, s.first, multi.comparable)}${compareShowYoY && multi.comparable ? `<small>${signed(s.diff)}</small>` : ''}</td>`
           : '';
-        return `<tr class="${focused ? 'active' : ''}"><td><button class="link${focused ? ' catActive' : ''}" data-focus-cat="${h(s.category)}" aria-pressed="${focused}" title="${focused ? 'Click to show total' : 'Spotlight ' + h(s.category) + ' in chart above'}">${h(s.category)}</button></td>${cells}${spanCells}</tr>`;
+        return `<tr class="${focused ? 'active' : ''}" data-focus-row="${h(s.category)}"><td><button class="link${focused ? ' catActive' : ''}" data-focus-cat="${h(s.category)}" aria-pressed="${focused}" title="${focused ? 'Click to show total' : 'Spotlight ' + h(s.category) + ' above'}">${h(s.category)}</button></td>${cells}${spanCells}</tr>`;
       })
       .join('');
     const totalCells = multi.totals
@@ -552,7 +622,7 @@ function compareView() {
       : '';
     tablePanel = `<div class="panel">
       <div class="line">
-        <h2>Categories across ${plural(multi.years.length, 'year')}</h2>
+        <h2>Categories · ${plural(multi.years.length, 'year')}</h2>
         <div class="actions">
           ${categoryOrder.length ? '<button class="link" data-action="resetOrder">Reset order</button>' : ''}
           <label class="check"><input type="checkbox" id="compareYoY" ${compareShowYoY ? 'checked' : ''}>Show YoY %</label>
@@ -566,20 +636,17 @@ function compareView() {
         </table>
         ${orderedSeries.length ? '' : '<p>No matching rows. Change the selected years or clear filters.</p>'}
       </div>
-      <p class="note">Click any category to spotlight its trend above. Uses your Overview category order.</p>
     </div>`;
   }
 
-  const allSelected = compareSelection.size === availableYears.length;
-  $('compare').innerHTML = `<div class="panel">
-    <div class="line">
-      <h2>Years to compare</h2>
+  $('compare').innerHTML = `<div class="panel comparePanel">
+    <div class="line compareControls">
+      <div class="yearPills">${pills}</div>
       <div class="actions">
-        ${multi.years.length > 1 ? `<label class="check"><input type="checkbox" id="compareMatch" ${compareMatched ? 'checked' : ''}>Match months (${multi.shared.length})</label>` : ''}
-        <button class="link" data-action="compareAllYears">${allSelected ? 'Reset to recent' : 'Select all years'}</button>
+        ${incomplete.length && multi.years.length > 1 ? `<label class="check"><input type="checkbox" id="compareMatch" ${compareMatched ? 'checked' : ''}>Match months (${multi.shared.length})</label>` : ''}
+        ${presets}
       </div>
     </div>
-    <div class="yearPills">${pills}</div>
     ${chartHtml}
   </div>${tablePanel}`;
 
@@ -591,6 +658,16 @@ function compareView() {
   if ($('compareYoY'))
     $('compareYoY').onchange = (e) => {
       compareShowYoY = e.target.checked;
+      compareView();
+    };
+  const compareBody = $('compare').querySelector('.compareTable tbody');
+  if (compareBody)
+    compareBody.onclick = (e) => {
+      if (e.target.closest('button')) return;
+      const tr = e.target.closest('tr[data-focus-row]');
+      if (!tr) return;
+      const cat = tr.dataset.focusRow;
+      compareFocus = compareFocus === cat ? '' : cat;
       compareView();
     };
 }
@@ -1185,6 +1262,12 @@ document.addEventListener('click', (event) => {
     else compareSelection.add(d.compareYear);
     compareView();
   }
+  if (d.comparePreset) {
+    const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
+    const allY = L.years(base);
+    compareSelection = defaultCompareYears(allY, d.comparePreset === 'all' ? 'all' : Number(d.comparePreset));
+    compareView();
+  }
   if (d.focusCat !== undefined) {
     compareFocus = compareFocus === d.focusCat ? '' : d.focusCat;
     compareView();
@@ -1248,14 +1331,6 @@ document.addEventListener('click', (event) => {
       saveOrder();
       render();
       break;
-    case 'compareAllYears': {
-      const base = rows.filter((r) => r.currency === scope.currency && !L.isPayment(r.original));
-      const allY = L.years(base);
-      compareSelection =
-        compareSelection && compareSelection.size === allY.length ? defaultCompareYears(allY) : new Set(allY);
-      compareView();
-      break;
-    }
     case 'reset':
       resetFilters();
       excluded.clear();

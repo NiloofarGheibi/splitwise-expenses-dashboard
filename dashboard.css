@@ -167,7 +167,11 @@ nav [aria-current='page'] {
   border-color: #ffffff;
   color: #ffffff;
 }
-nav button:hover,
+nav button:hover {
+  color: #b4b4bc;
+  background: none;
+}
+nav [aria-current='page']:hover,
 .link:hover {
   color: #ffffff;
   background: none;
@@ -774,80 +778,231 @@ dialog[open] {
 .breakdown tr.dropAfter td {
   box-shadow: inset 0 -2px 0 0 #ffffff;
 }
+.comparePanel {
+  padding: 18px 24px 20px;
+}
+.compareControls {
+  gap: 10px 16px;
+}
 .yearPills {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 14px 0 18px;
+  gap: 6px;
+  margin: 0;
 }
 .yearPill {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 6px 13px;
-  min-height: 36px;
+  gap: 5px;
+  padding: 5px 13px;
+  min-height: 34px;
   border-radius: 999px;
-  border: 1px solid #2a2a30;
+  border: 1px solid #26262c;
   background: var(--elevated);
   color: var(--muted);
-  font-size: 14px;
-  font-weight: 550;
+  font-size: 13.5px;
+  font-weight: 600;
 }
-.yearPill span {
-  font-size: 12px;
-  color: #71717a;
+.yearPill:hover {
+  color: #e4e4e8;
+}
+.yearPill .partialTag {
+  font-size: 11px;
+  font-weight: 500;
+  color: #ffd08a;
+  opacity: 0.9;
 }
 .yearPill.selected {
   background: #ffffff;
   border-color: #ffffff;
   color: #000000;
 }
-.yearPill.selected span {
-  color: #52525b;
+.yearPill.selected:hover {
+  background: #e8e8ed;
+  border-color: #e8e8ed;
+  color: #000000;
+}
+.yearPill.selected .partialTag {
+  color: #7c4a03;
+}
+.presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.presetBtn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.presetBtn:hover {
+  background: #1b1b20;
+  color: #ffffff;
+}
+.presetBtn.active {
+  background: #27272e;
+  color: #ffffff;
 }
 .compareChart {
+  margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-.compareBars {
-  display: flex;
+.compareHead {
   align-items: flex-end;
-  gap: 14px;
-  min-height: 175px;
-  padding: 26px 4px 6px;
-  margin-top: 12px;
-  overflow-x: auto;
 }
-.compareCol {
-  flex: 1;
-  min-width: 78px;
+.heroEyebrow {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.compareHero {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 2px;
 }
-.compareBarWrap {
-  width: 100%;
-  height: 118px;
+.compareHero strong {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  color: #ffffff;
+}
+.heroYear {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.heroDelta {
+  font-size: 14px;
+  font-weight: 600;
+}
+.heroMuted {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--muted);
+}
+.compareChartScroll {
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.compareStage,
+.compareFoot {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(76px, 128px));
+  gap: 18px;
+  justify-content: start;
+  width: max-content;
+  min-width: min(100%, 460px);
+}
+.compareStage {
+  position: relative;
+  height: 100px;
+  margin-top: 30px;
+  align-items: end;
+  padding-right: 76px;
+}
+.compareFoot {
+  margin-top: 8px;
+  padding-right: 76px;
+}
+.avgLine {
+  display: block;
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #34343c;
+  pointer-events: none;
+  z-index: 0;
+}
+.avgLine span {
+  position: absolute;
+  right: 0;
+  top: -10px;
+  font-size: 11px;
+  font-weight: 550;
+  color: #7c7c85;
+  background: var(--card);
+  padding-left: 8px;
+  white-space: nowrap;
+}
+.compareBarSlot {
+  position: relative;
+  height: 100%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  z-index: 1;
+  cursor: default;
+}
+.compareBarSlot:hover .tip,
+.compareBarSlot:focus-visible .tip {
+  display: block;
+}
+.compareBarSlot .tip {
+  top: 4px;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  line-height: 1.45;
+  z-index: 4;
+}
+.compareBarSlot:first-of-type .tip {
+  left: 0;
+  transform: none;
+}
+.compareBarSlot:last-of-type .tip {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 .compareBar {
-  width: min(56px, 72%);
-  min-height: 3px;
-  border-radius: 6px 6px 0 0;
+  position: relative;
+  width: 52px;
+  min-height: 4px;
+  border-radius: 7px 7px 2px 2px;
   background: var(--bar-muted);
-  transition: height 0.2s ease;
+  transition: height 0.2s ease, background 0.16s ease;
 }
-.compareCol:last-child .compareBar {
+.compareBarSlot:hover .compareBar {
+  background: #555560;
+}
+.compareBarSlot:last-of-type .compareBar {
   background: #ffffff;
 }
+.compareBarSlot:last-of-type:hover .compareBar {
+  background: #e4e4e9;
+}
 .compareVal {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--ink);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12.5px;
+  font-weight: 620;
+  color: #d4d4dc;
   white-space: nowrap;
+}
+.compareBarSlot:last-of-type .compareVal {
+  color: #ffffff;
+}
+.compareLabel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 .compareYr {
   font-size: 13px;
@@ -856,11 +1011,19 @@ dialog[open] {
 }
 .compareYoY {
   font-size: 12px;
+  font-weight: 550;
   color: var(--muted);
-  min-height: 18px;
+  min-height: 16px;
 }
 .compareTable {
-  margin-top: 12px;
+  margin-top: 10px;
+}
+.compareTable tbody tr {
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.compareTable tbody tr:hover {
+  background: #18181d;
 }
 .compareTable th:first-child,
 .compareTable td:first-child {
@@ -869,6 +1032,9 @@ dialog[open] {
   background: var(--card);
   z-index: 1;
   padding-right: 14px;
+}
+.compareTable tbody tr:hover td:first-child {
+  background: #18181d;
 }
 .compareTable tr.active td:first-child {
   background: #1b1b20;
