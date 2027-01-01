@@ -1,8 +1,10 @@
 # Splitwise Expenses Dashboard
 
+**[Live Demo → niloofargheibi.github.io/splitwise-expenses-dashboard](https://niloofargheibi.github.io/splitwise-expenses-dashboard/)**
+
 A local-first, zero-dependency expense dashboard for reviewing multi-year Splitwise CSV exports, cleaning up categories, comparing spending across years, exploring insights, and modeling what-if ETF scenarios — all privately in your browser.
 
-No build step, no external scripts, no cloud uploads. Open **[index.html](index.html)** directly in any modern browser to try it with five fictional sample years (2022–2026), then import your own Splitwise CSV exports.
+No build step, no external scripts, no cloud uploads. Try the **[live demo](https://niloofargheibi.github.io/splitwise-expenses-dashboard/)** or open **[index.html](index.html)** locally to explore five fictional sample years (2022–2026), then import your own Splitwise CSV exports (everything stays in your browser).
 
 ![Spending overview](docs/screenshots/overview.png)
 
@@ -30,7 +32,7 @@ No build step, no external scripts, no cloud uploads. Open **[index.html](index.
 
 ## Quick start
 
-1. Clone or download this repository and open **`index.html`** directly in your browser (keep `dashboard.css`, `dashboard.js`, and `ledger.js` beside it).
+1. Open the **[live dashboard](https://niloofargheibi.github.io/splitwise-expenses-dashboard/)**, or clone this repository and open **`index.html`** locally (keep `dashboard.css`, `dashboard.js`, and `ledger.js` beside it).
 2. Click **Import CSVs** and select one or more Splitwise CSV exports. Review the import preview (years, valid rows, overlaps, and skipped records) and confirm.
 3. Optional: check **Remember history and corrections in this browser** on a private device, and download a JSON backup from **Data & export** whenever you want a portable copy.
 
