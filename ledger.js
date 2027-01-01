@@ -1,0 +1,368 @@
+/* Shared by the offline dashboard and the Node tests. Amounts use integer cents. */
+'use strict';
+const Ledger = (() => {
+  const unique = (values) => [...new Set(values)].sort();
+  const sum = (rows) => rows.reduce((total, row) => total + row.cents, 0);
+  const isPayment = (category) => /^(payment|payments|settlement|settle up)$/i.test(category);
+  const day = (date) => Date.parse(date + 'T00:00:00Z') / 86400000;
+  const byDate = (a, b) => a.date.localeCompare(b.date);
+  const lower = (text) => text.trim().toLowerCase();
+  const months = (rows) => unique(rows.map((r) => r.date.slice(0, 7)));
+  const years = (rows) => unique(rows.map((r) => r.date.slice(0, 4)));
+  function group(rows, key) {
+    const groups = new Map();
+    for (const row of rows) {
+      const k = key(row);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(row);
+    }
+    return groups;
+  }
+  function csvRows(text) {
+    text = text
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n?/g, '\n')
+      .trim();
+    const first = text.split('\n', 1)[0];
+    const delimiter = [',', ';', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+    const records = [];
+    let field = '',
+      record = [],
+      quoted = false;
+    for (let i = 0; i <= text.length; i++) {
+      const c = text[i] ?? '\n';
+      if (c === '"') {
+        if (quoted && text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else if (quoted || !field.trim()) quoted = !quoted;
+        else field += c;
+      } else if (!quoted && (c === delimiter || c === '\n')) {
+        record.push(field.trim());
+        field = '';
+        if (c === '\n') {
+          if (record.some(Boolean)) records.push(record);
+          record = [];
+        }
+      } else field += c;
+    }
+    if (quoted) throw Error('A quoted field has no closing quote.');
+    return records;
+  }
+  function dateOf(text) {
+    const parts = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(text);
+    const date = parts ? parts[3] + '-' + parts[2].padStart(2, '0') + '-' + parts[1].padStart(2, '0') : text;
+    if (
+      !/^\d{4}-\d\d-\d\d$/.test(date) ||
+      !Number.isFinite(day(date)) ||
+      new Date(day(date) * 86400000).toISOString().slice(0, 10) !== date
+    )
+      throw Error('Use a valid YYYY-MM-DD or DD.MM.YYYY date.');
+    return date;
+  }
+  function numberOf(text, decimals = 2) {
+    let v = text.replace(/[\s\u00a0]/g, '').replace(/^−/, '-');
+    if (/^[+-]?\d{1,3}(,\d{3})+\.\d+$/.test(v)) v = v.replaceAll(',', '');
+    if (/^[+-]?\d{1,3}(\.\d{3})+,\d+$/.test(v)) v = v.replaceAll('.', '');
+    v = v.replace(',', '.');
+    if (!new RegExp('^[+-]?\\d+(\\.\\d{1,' + decimals + '})?$').test(v) || Math.abs(Number(v)) > 1e10)
+      throw Error('Invalid amount or unsupported precision.');
+    return Number(v);
+  }
+  function currencies(value) {
+    const code = value.toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) throw Error('Use a three-letter currency.');
+    return code;
+  }
+  function parse(text, source) {
+    const [header, ...records] = csvRows(text);
+    const required = ['date', 'description', 'category', 'cost', 'currency'];
+    if (!header || required.some((name, i) => lower(header[i] || '') !== name))
+      throw Error('Expected Date, Description, Category, Cost, Currency, then any participant columns.');
+    const people = header.slice(5);
+    while (people.at(-1) === '') people.pop();
+    if (new Set(people).size !== people.length || people.includes(''))
+      throw Error('Participant columns need distinct, non-empty names.');
+    const rows = [],
+      errors = [];
+    let footers = 0;
+    records.forEach((values, i) => {
+      const [rawDate, description, original, cost, currency, ...nets] = values;
+      if (
+        (/^(total balance|gesamtbilanz)$/i.test(description) &&
+          !original &&
+          (!cost || /^[+-]?0+([,.]0+)?$/.test(cost))) ||
+        (!rawDate && /^(total balance|total|balance|gesamtbilanz)\b/i.test(description)) ||
+        /^total balance\b/i.test(rawDate)
+      ) {
+        footers++;
+        return;
+      }
+      try {
+        if (values.length < 5 || nets.slice(people.length).some(Boolean))
+          throw Error('Unexpected column count. Check commas and quotes.');
+        const date = dateOf(rawDate);
+        const amounts = people.map((name, i) => [name, nets[i] ? Math.round(numberOf(nets[i]) * 100) : null]);
+        rows.push({
+          date,
+          description,
+          original,
+          category: original || 'Uncategorized',
+          cents: Math.round(numberOf(cost) * 100),
+          currency: currencies(currency),
+          amounts,
+          source,
+          record: i + 2,
+        });
+      } catch (e) {
+        errors.push('Record ' + (i + 2) + ' · ' + e.message);
+      }
+    });
+    return { rows, errors, footers };
+  }
+
+  // Count occurrences per source, so two identical purchases inside one file both survive.
+  function fingerprint(r) {
+    const amounts = r.amounts.filter(([, v]) => v !== null && v !== 0).sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify([r.date, r.description, r.original, r.cents, r.currency, amounts]);
+  }
+  function merge(previous, batches, keepOverlaps = false) {
+    const rows = [...previous],
+      seen = new Map();
+    const count = (map, key) => {
+      const n = (map.get(key) || 0) + 1;
+      map.set(key, n);
+      return n;
+    };
+    for (const r of previous) count(seen, fingerprint(r));
+    let overlaps = 0;
+    for (const batch of batches) {
+      const within = new Map();
+      for (const row of batch) {
+        const key = fingerprint(row);
+        if (count(within, key) <= (seen.get(key) || 0)) {
+          overlaps++;
+          if (!keepOverlaps) continue;
+        }
+        rows.push(row);
+        count(seen, key);
+      }
+    }
+    return { rows, overlaps, added: rows.length - previous.length };
+  }
+  function suggest(row) {
+    if (row.category !== (row.original || 'Uncategorized') || isPayment(row.original)) return '';
+    if (/hotel|plane|flight/i.test(row.original)) return 'Travel';
+    if (!/other|general|uncategorized|^$/i.test(row.original)) return '';
+    const rules = [
+      [/\b(cash|atm|bargeld|withdrawal|abhebung)\b/i, 'Cash'],
+      [/\b(netflix|spotify|disney|apple music|youtube premium)\b/i, 'TV/Phone/Internet'],
+      [/\b(flink|rewe|edeka|aldi|lidl)\b/i, 'Groceries'],
+      [/\b(restaurant|lieferando|wolt|uber eats)\b/i, 'Dining'],
+      [/\b(uber|taxi|bolt)\b/i, 'Transportation'],
+    ];
+    return rules.find(([regex]) => regex.test(row.description))?.[1] || '';
+  }
+  function select(rows, filters) {
+    const { currency, year, period, categories, search, min, max } = filters;
+    return rows.filter((r) => {
+      const month = Number(r.date.slice(5, 7));
+      return (
+        (!currency || currency === r.currency) &&
+        (!year || r.date.startsWith(year + '-')) &&
+        (!period ||
+          (period.startsWith('Q') ? Math.ceil(month / 3) === Number(period[1]) : month === Number(period))) &&
+        (!categories?.length || categories.includes(r.category)) &&
+        (!search || lower(r.description).includes(lower(search))) &&
+        (min == null || min === '' || r.cents >= Math.round(Number(min) * 100)) &&
+        (max == null || max === '' || r.cents <= Math.round(Number(max) * 100))
+      );
+    });
+  }
+  function compare(rows, coverage, year, matched) {
+    const a = String(year),
+      b = String(Number(year) - 1);
+    const inYear = (data, y) => data.filter((r) => r.date.startsWith(y + '-'));
+    const available = (y) => months(inYear(coverage, y)).map((s) => s.slice(5));
+    const currentMonths = available(a),
+      priorMonths = available(b);
+    const shared = currentMonths.filter((m) => priorMonths.includes(m));
+    const useShared = matched && priorMonths.length > 0;
+    const take = (y) => inYear(rows, y).filter((r) => !useShared || shared.includes(r.date.slice(5, 7)));
+    const current = take(a),
+      previous = take(b);
+    const deltas = unique([...current, ...previous].map((r) => r.category))
+      .map((category) => {
+        const amount = (data) => sum(data.filter((r) => r.category === category));
+        const now = amount(current),
+          then = amount(previous);
+        return { category, now, then, diff: now - then };
+      })
+      .sort((a, b) => b.now - a.now);
+    return {
+      current,
+      previous,
+      currentMonths,
+      priorMonths,
+      shared,
+      deltas,
+      comparable: !!(currentMonths.length && priorMonths.length && (!matched || shared.length)),
+    };
+  }
+  function parsePrices(text, currency) {
+    const [head, ...records] = csvRows(text);
+    const names = head?.map(lower) || [];
+    const index = names.includes('adj close') ? names.indexOf('adj close') : names.indexOf('close');
+    if (!names.includes('date') || index < 0 || !records.length)
+      throw Error('Expected Date and Close or Adj Close columns.');
+    const prices = records
+      .map((record, i) => {
+        try {
+          const date = dateOf(record[names.indexOf('date')]);
+          if (names.includes('currency') && currencies(record[names.indexOf('currency')]) !== currency)
+            throw Error('The quote currency must match ' + currency + '.');
+          const close = numberOf(record[index], 10);
+          if (close <= 0) throw Error('Use positive prices.');
+          return { date, close };
+        } catch (e) {
+          throw Error('Price record ' + (i + 2) + ' · ' + e.message);
+        }
+      })
+      .sort(byDate);
+    if (unique(prices.map((q) => q.date)).length !== prices.length)
+      throw Error('More than one quote on the same date.');
+    return prices;
+  }
+  function scenario(rows, { share, rate, horizon, today, prices }) {
+    if (
+      ![share, rate, horizon].every(Number.isFinite) ||
+      share < 0 ||
+      share > 100 ||
+      rate <= -100 ||
+      rate > 100 ||
+      horizon < 0 ||
+      horizon > 50 ||
+      !Number.isInteger(horizon)
+    )
+      throw Error('Check the percentage, rate and years.');
+    if (unique(rows.map((r) => r.currency)).length > 1) throw Error('Select one currency.');
+    const end = prices ? prices.at(-1).date : today;
+    if (end > today || rows.some((r) => r.date > end))
+      throw Error('The valuation date must cover the last selected expense and cannot be in the future.');
+    let value = 0,
+      paid = 0,
+      index = 0;
+    const entries = [];
+    for (const r of [...rows].sort(byDate)) {
+      const amount = (r.cents * share) / 100;
+      let factor;
+      if (prices) {
+        while (prices[index]?.date < r.date) index++;
+        const q = prices[index];
+        if (!q || day(q.date) - day(r.date) > 7)
+          throw Error('Missing a price within 7 days after ' + r.date + '. Check the date range.');
+        factor = prices.at(-1).close / q.close;
+      } else factor = Math.pow(1 + rate / 100, (day(end) - day(r.date)) / 365.2425);
+      paid += amount;
+      value += amount * factor;
+      entries.push({ year: r.date.slice(0, 4), amount, value: amount * factor });
+    }
+    const future = value * Math.pow(1 + rate / 100, horizon);
+    return { end, paid, value, gain: value - paid, future, entries };
+  }
+  function sheet(rows) {
+    const people = unique(rows.flatMap((r) => r.amounts.map(([name]) => name)));
+    return [
+      [
+        'Date',
+        'Description',
+        'Original category',
+        'Corrected category',
+        'Cost',
+        'Currency',
+        'Type',
+        'Source',
+        'Record',
+        ...people.map((p) => 'Net · ' + p),
+      ],
+      ...[...rows].sort(byDate).map((r) => {
+        const values = new Map(r.amounts);
+        return [
+          r.date,
+          r.description,
+          r.original,
+          r.category,
+          r.cents / 100,
+          r.currency,
+          isPayment(r.original) ? 'Transfer' : 'Expense',
+          r.source,
+          r.record,
+          ...people.map((name) => (values.get(name) == null ? '' : values.get(name) / 100)),
+        ];
+      }),
+    ];
+  }
+  function toCSV(table) {
+    return (
+      table
+        .map((row) =>
+          row
+            .map((cell) => {
+              if (typeof cell === 'number') return String(cell);
+              const text = /^[\s]*[=+\-@＝＋－＠\t\r\n]/u.test(cell) ? "'" + cell : cell;
+              return '"' + text.replaceAll('"', '""') + '"';
+            })
+            .join(','),
+        )
+        .join('\r\n') + '\r\n'
+    );
+  }
+  function restore(text) {
+    const data = JSON.parse(text);
+    if (data.version !== 1 || !Array.isArray(data.rows) || !data.rows.length)
+      throw Error('Choose a dashboard JSON backup.');
+    return data.rows.map((r) => {
+      if (
+        ![r.description, r.original, r.category, r.source, r.currency, r.date].every(
+          (s) => typeof s === 'string',
+        ) ||
+        !r.category.trim() ||
+        isPayment(r.category) !== isPayment(r.original) ||
+        dateOf(r.date) !== r.date ||
+        currencies(r.currency) !== r.currency ||
+        !Number.isSafeInteger(r.cents) ||
+        !Number.isSafeInteger(r.record) ||
+        !Array.isArray(r.amounts) ||
+        !r.amounts.every(
+          (p) =>
+            Array.isArray(p) &&
+            p.length === 2 &&
+            typeof p[0] === 'string' &&
+            (p[1] === null || Number.isSafeInteger(p[1])),
+        )
+      )
+        throw Error('Invalid backup row.');
+      return r;
+    });
+  }
+  return {
+    unique,
+    sum,
+    isPayment,
+    months,
+    years,
+    group,
+    parse,
+    merge,
+    select,
+    suggest,
+    compare,
+    scenario,
+    parsePrices,
+    sheet,
+    toCSV,
+    restore,
+    byDate,
+  };
+})();
+if (typeof module !== 'undefined') module.exports = Ledger;
