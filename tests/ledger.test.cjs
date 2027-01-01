@@ -163,8 +163,12 @@ test('fractional ETF contributions, dated compounding, refunds and losses', () =
   assert.equal(flat.future, 525);
   const result = L.scenario([data[0]], { ...opts, rate: 5 });
   assert.ok(Math.abs(result.future - 625 * 1.05 ** (10 + 334 / 365.2425)) < 1e-8);
+  assert.equal(result.realFuture, result.future);
+  const inflated = L.scenario([data[0]], { ...opts, rate: 5, inflation: 2 });
+  assert.ok(Math.abs(inflated.realFuture - result.future / 1.02 ** 10) < 1e-8);
   assert.ok(L.scenario(data, { ...opts, rate: -10 }).gain < 0);
   assert.throws(() => L.scenario(data, { ...opts, share: 110 }));
+  assert.throws(() => L.scenario(data, { ...opts, inflation: -1 }));
   assert.throws(() => L.scenario([{ ...data[0], currency: 'USD' }, data[1]], opts));
 });
 test('historical quotes use next session and never apply the assumed rate retroactively', () => {

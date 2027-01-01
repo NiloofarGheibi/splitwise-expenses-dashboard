@@ -326,18 +326,20 @@ const Ledger = (() => {
       throw Error('More than one quote on the same date.');
     return prices;
   }
-  function scenario(rows, { share, rate, horizon, today, prices }) {
+  function scenario(rows, { share, rate, horizon, inflation = 0, today, prices }) {
     if (
-      ![share, rate, horizon].every(Number.isFinite) ||
+      ![share, rate, horizon, inflation].every(Number.isFinite) ||
       share < 0 ||
       share > 100 ||
       rate <= -100 ||
       rate > 100 ||
+      inflation < 0 ||
+      inflation > 50 ||
       horizon < 0 ||
       horizon > 50 ||
       !Number.isInteger(horizon)
     )
-      throw Error('Check the percentage, rate and years.');
+      throw Error('Check the percentage, return, inflation and years.');
     if (unique(rows.map((r) => r.currency)).length > 1) throw Error('Select one currency.');
     const end = prices ? prices.at(-1).date : today;
     if (end > today || rows.some((r) => r.date > end))
@@ -361,7 +363,8 @@ const Ledger = (() => {
       entries.push({ year: r.date.slice(0, 4), amount, value: amount * factor });
     }
     const future = value * Math.pow(1 + rate / 100, horizon);
-    return { end, paid, value, gain: value - paid, future, entries };
+    const realFuture = future / Math.pow(1 + inflation / 100, horizon);
+    return { end, paid, value, gain: value - paid, future, realFuture, entries };
   }
   function sheet(rows) {
     const people = unique(rows.flatMap((r) => r.amounts.map(([name]) => name)));

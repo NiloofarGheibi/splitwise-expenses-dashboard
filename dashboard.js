@@ -267,6 +267,7 @@ function initialize() {
   $('sample').hidden = !sample;
   $('share').value = '50';
   $('rate').value = '5';
+  $('inflation').value = '2';
   $('horizon').value = '10';
   $('insights').replaceChildren();
   $('compare').replaceChildren();
@@ -875,13 +876,13 @@ function investment() {
     discretionary.every((n) => basket.has(n));
 
   $('choices').innerHTML = byRow
-    ? `<div class="hint"><div class="line"><strong>${plural(selectedRows.length, 'selected expense')}</strong><button class="link" data-action="basket">Choose categories instead</button></div>
+    ? `<div class="hint"><div class="line"><strong>Modeling ${plural(selectedRows.length, 'selected expense')}</strong><button class="link" data-action="basket">Choose categories instead</button></div>
       ${selectedRows
         .slice(0, 6)
         .map((r) => `<div>${r.date} · ${h(r.description)} · ${amount(r.cents)}</div>`)
         .join('')}${selectedRows.length > 6 ? 'And ' + (selectedRows.length - 6) + ' more' : ''}</div>`
     : `<div class="line choicesHead">
-      <div><strong>Categories to redirect</strong><span class="note"> · ${basket.size} of ${names.length} selected</span></div>
+      <div><strong>What if I invested…</strong><span class="note"> · ${basket.size} of ${names.length} categories</span></div>
       <div class="presets" role="group" aria-label="Category presets">
         ${discretionary.length ? `<button type="button" class="presetBtn${discSelected ? ' active' : ''}" data-action="discretionary">Discretionary</button>` : ''}
         <button type="button" class="presetBtn${allSelected ? ' active' : ''}" data-action="every">${allSelected ? 'Clear all' : 'All'}</button>
@@ -909,15 +910,26 @@ function calculate() {
   const value = (id) => $(id).valueAsNumber;
   const share = value('share'),
     rate = value('rate'),
+    inflation = value('inflation'),
     horizon = value('horizon');
   const fullBills = L.sum(items);
+  const pickedNames = byRow
+    ? plural(items.length, 'selected expense')
+    : (() => {
+        const cats = [...L.group(items, (r) => r.category)]
+          .sort((a, b) => L.sum(b[1]) - L.sum(a[1]))
+          .map(([name]) => name);
+        if (cats.length <= 3) return cats.join(', ');
+        return `${cats.slice(0, 2).join(', ')} + ${cats.length - 2} more`;
+      })();
   try {
-    if (!items.length) throw Error('Select one or more categories below to model an ETF projection.');
+    if (!items.length) throw Error('Select one or more categories above to model an ETF projection.');
     if (historical && !prices)
       throw Error('Choose a daily price CSV in ' + scope.currency + ' below to calculate the historical result.');
     const today = new Date().toLocaleDateString('sv-SE');
-    const s = L.scenario(items, { share, rate, horizon, today, prices: historical ? prices : null });
-    const endValue = horizon > 0 ? s.future : s.value;
+    const s = L.scenario(items, { share, rate, inflation, horizon, today, prices: historical ? prices : null });
+    const useReal = horizon > 0 && inflation > 0;
+    const endValue = horizon > 0 ? (useReal ? s.realFuture : s.future) : s.value;
     const totalGain = endValue - s.paid;
     const gainPct = s.paid > 0 ? ((totalGain * 100) / s.paid).toFixed(1) : null;
     const endYear = Number(s.end.slice(0, 4)) + horizon;
@@ -937,19 +949,20 @@ function calculate() {
       const baseYr = Number(s.end.slice(0, 4));
       for (let step = 1; step <= steps; step++) {
         const yrsAhead = (horizon * step) / steps;
+        const nominal = s.value * Math.pow(1 + rate / 100, yrsAhead);
         curvePoints.push({
           label: String(Math.round(baseYr + yrsAhead)),
           paid: s.paid,
-          val: s.value * Math.pow(1 + rate / 100, yrsAhead),
+          val: useReal ? nominal / Math.pow(1 + inflation / 100, yrsAhead) : nominal,
         });
       }
     }
     const growthSvg = (() => {
       if (curvePoints.length < 2) return '';
       const W = 560,
-        H = 148,
+        H = 140,
         padX = 10,
-        padY = 16;
+        padY = 14;
       const maxV = Math.max(100, ...curvePoints.flatMap((p) => [p.val, p.paid]));
       const xOf = (i) => padX + (i * (W - padX * 2)) / (curvePoints.length - 1);
       const yOf = (v) => padY + (1 - Math.max(0, v) / maxV) * (H - padY * 2 - 14);
@@ -979,8 +992,8 @@ function calculate() {
         ${xLabels}
       </svg>
       <div class="line etfLegend">
-        <div class="legend"><span class="etfLegPaid">Contributed</span><span class="etfLegVal">Projected ETF value</span></div>
-        <span class="note">${historical ? 'Based on your price file' : `Illustrative ${rate}%/yr constant return`}</span>
+        <div class="legend"><span class="etfLegPaid">Contributed</span><span class="etfLegVal">${useReal ? `Projected value (today's ${scope.currency})` : 'Projected ETF value'}</span></div>
+        <span class="note">${historical ? 'Based on your price file' : `${rate}% return${useReal ? ` · ${inflation}% inflation` : ''}`}</span>
       </div>`;
     })();
 
@@ -990,23 +1003,24 @@ function calculate() {
       return `<tr><td>${year}</td><td class="num">${amount(paid)}</td><td class="num">${amount(now)}</td><td class="num"><span class="${now - paid >= 0 ? 'down' : 'up'}">${signed(now - paid)}</span></td></tr>`;
     });
 
-    $('result').innerHTML = `<div class="panel etfHeroPanel">
+    $('result').innerHTML = `<div class="etfResultBody">
       <div class="line">
         <div>
-          <span class="heroEyebrow">FTSE All-World ETF · ${horizon > 0 ? `Projected value in ${endYear}` : `Value on ${s.end}`}</span>
+          <span class="heroEyebrow">If you invested ${share}% of <strong>${h(pickedNames)}</strong> in FTSE All-World ETF · ${horizon > 0 ? `${endYear}${useReal ? " (today's money)" : ''}` : s.end}</span>
           <div class="etfHeroRow">
             <strong>${amount(endValue)}</strong>
             <span class="etfGain ${totalGain >= 0 ? 'down' : 'up'}">${totalGain >= 0 ? '▲' : '▼'} ${signed(totalGain)}${gainPct !== null ? ` (${totalGain >= 0 ? '+' : ''}${gainPct}%)` : ''}</span>
+            ${useReal ? `<span class="heroMuted">· ${amount(s.future)} nominal</span>` : ''}
           </div>
           <span class="note">${plural(items.length, 'expense')} · ${share}% of ${amount(fullBills)} in shared bills · ${scope.year || 'All years'}</span>
         </div>
-        <span class="etfBadge">${historical ? 'Based on your price file' : 'Illustrative growth'}</span>
+        ${historical ? '<span class="etfBadge">Based on your price file</span>' : ''}
       </div>
       ${growthSvg}
       <div class="etfStats">
         <div><span>Contributed</span><strong>${amount(s.paid)}</strong><small>${share}% of selected bills</small></div>
         <div><span>Value on ${s.end}</span><strong>${amount(s.value)}</strong><small class="${s.gain >= 0 ? 'down' : 'up'}">${signed(s.gain)} so far</small></div>
-        <div><span>After ${plural(horizon, 'more year')}</span><strong>${amount(s.future)}</strong><small class="${s.future - s.value >= 0 ? 'down' : 'up'}">${signed(s.future - s.value)} compounding</small></div>
+        <div><span>After ${plural(horizon, 'more year')}</span><strong>${amount(useReal ? s.realFuture : s.future)}</strong><small>${useReal ? `Today's ${scope.currency} · ${amount(s.future)} nominal` : `<span class="${s.future - s.value >= 0 ? 'down' : 'up'}">${signed(s.future - s.value)} compounding</span>`}</small></div>
       </div>
       <details class="etfBreakdown">
         <summary>Yearly contribution breakdown (${plural(yearly.length, 'year')})</summary>
@@ -1014,8 +1028,7 @@ function calculate() {
       </details>
     </div>`;
   } catch (e) {
-    $('result').innerHTML = `<div class="panel etfHeroPanel">
-      <span class="heroEyebrow">FTSE All-World ETF · ${scope.year || 'All years'}</span>
+    $('result').innerHTML = `<div class="etfResultBody">
       <p class="notice">${h(e.message)}</p>
       <p class="note">${plural(items.length, 'expense')} · ${amount(fullBills)} in shared bills</p>
     </div>`;
@@ -1035,7 +1048,7 @@ $('prices').onchange = async (e) => {
     $('result').textContent = e.message;
   }
 };
-for (const id of ['mode', 'share', 'rate', 'horizon']) $(id).oninput = calculate;
+for (const id of ['mode', 'share', 'rate', 'inflation', 'horizon']) $(id).oninput = calculate;
 
 function insights() {
   const { current, previous, deltas, comparable } = comparison;

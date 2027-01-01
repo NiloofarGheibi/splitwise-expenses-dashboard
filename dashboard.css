@@ -1246,8 +1246,19 @@ dialog[open] {
   border-color: #25252b;
   margin: 14px 0 12px;
 }
-.etfHeroPanel {
-  padding: 22px 26px;
+.etfTopPanel {
+  padding: 20px 24px 22px;
+}
+.etfTopPanel #choices {
+  margin-top: 0;
+}
+.etfResultBody {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.etfResultBody .heroEyebrow strong {
+  color: #ffffff;
+  font-weight: 620;
 }
 .etfHeroRow {
   display: flex;
@@ -1351,7 +1362,7 @@ dialog[open] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px 0 22px;
+  margin: 12px 0 18px;
 }
 .catPill {
   display: inline-flex;
@@ -1390,10 +1401,20 @@ dialog[open] {
 }
 .investAssumptions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.compactSelect {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.inlineFile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .assumptionCard {
   background: var(--surface);
@@ -1463,14 +1484,16 @@ dialog[open] {
   .grid,
   .insightCharts,
   .driverGrid,
-  .etfStats,
-  .investAssumptions {
+  .etfStats {
     grid-template-columns: 1fr;
     gap: 0;
   }
-  .driverGrid,
-  .etfStats,
   .investAssumptions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .driverGrid,
+  .etfStats {
     gap: 12px;
   }
   .insightKpis {
@@ -1570,6 +1593,9 @@ dialog[open] {
   }
   .etfHeroRow strong {
     font-size: 27px;
+  }
+  .investAssumptions {
+    grid-template-columns: 1fr;
   }
   .plot {
     height: 180px;
