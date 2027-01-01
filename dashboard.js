@@ -468,8 +468,16 @@ function compareView() {
   else compareSelection = new Set([...compareSelection].filter((y) => availableYears.includes(y)));
 
   const periodMonths = scope.period ? (scope.period.startsWith('Q') ? 3 : 1) : 12;
+  const periodUnit = scope.period
+    ? scope.period.startsWith('Q')
+      ? scope.period
+      : monthNames[Number(scope.period) - 1]
+    : 'yr';
   const monthCount = (y) => L.months(coverageRows.filter((r) => r.date.startsWith(y + '-'))).length;
-  const multi = L.compareYears(allExpenses, coverageRows, [...compareSelection], compareMatched);
+  const selectedList = [...compareSelection].sort();
+  const incomplete = selectedList.filter((y) => monthCount(y) < periodMonths);
+  if (!incomplete.length && compareMatched) compareMatched = false;
+  const multi = L.compareYears(allExpenses, coverageRows, selectedList, compareMatched && incomplete.length > 0);
   const orderedSeries = orderByCategory(multi.series, (a, b) => b.last - a.last || b.total - a.total);
   if (compareFocus && !orderedSeries.some((s) => s.category === compareFocus)) compareFocus = '';
 
@@ -498,7 +506,6 @@ function compareView() {
         .join('')}</div>`
     : '';
 
-  const incomplete = multi.years.filter((y) => (multi.monthsByYear[y]?.length || 0) < periodMonths);
   const spark = (values) => {
     const hi = Math.max(1, ...values.map((v) => Math.max(0, v)));
     return `<span class="spark" aria-hidden="true">${values
@@ -569,14 +576,24 @@ function compareView() {
       })
       .join('');
 
+    const contiguous =
+      multi.years.length > 1 &&
+      Number(multi.years.at(-1)) - Number(multi.years[0]) + 1 === multi.years.length;
+    const rangeLabel =
+      multi.years.length <= 1
+        ? multi.years[0]
+        : contiguous
+          ? `${multi.years[0]}–${multi.years.at(-1)}`
+          : multi.years.join(', ');
+
     chartHtml = `<div class="compareChart">
       <div class="line compareHead">
         <div>
-          <span class="heroEyebrow">${compareFocus ? h(compareFocus) : 'Total spending'} · ${multi.years[0]}${multi.years.length > 1 ? '–' + multi.years.at(-1) : ''}</span>
+          <span class="heroEyebrow">${compareFocus ? h(compareFocus) : 'Total spending'} · ${rangeLabel}</span>
           <div class="compareHero">
             <strong>${amount(barTotal)}</strong>
             <span class="heroYear">${multi.years.length > 1 ? plural(multi.years.length, 'year') : multi.years[0]}</span>
-            ${multi.years.length >= 2 ? `<span class="heroMuted">· Avg ${amount(avgVal, 0)}/yr</span>` : ''}
+            ${multi.years.length >= 2 ? `<span class="heroMuted">· Avg ${amount(avgVal, 0)}/${periodUnit}</span>` : ''}
             ${spanDelta ? `<span class="heroDelta"><span class="heroMuted">· ${multi.years[0]}→${multi.years.at(-1)}</span> ${spanDelta}</span>` : ''}
           </div>
         </div>
