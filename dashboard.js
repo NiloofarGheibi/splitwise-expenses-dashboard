@@ -513,7 +513,8 @@ function compareView() {
     const spotlightRow = compareFocus ? orderedSeries.find((s) => s.category === compareFocus) : null;
     const barValues = spotlightRow ? spotlightRow.values : multi.totals;
     const barMax = Math.max(100, ...barValues.map((v) => Math.max(0, v)));
-    const avgVal = barValues.reduce((a, b) => a + b, 0) / barValues.length;
+    const barTotal = barValues.reduce((a, b) => a + b, 0);
+    const avgVal = barTotal / barValues.length;
     const avgPct = Math.max(0, Math.min(100, (Math.max(0, avgVal) * 100) / barMax));
     const compactAvg = new Intl.NumberFormat('en-IE', {
       style: 'currency',
@@ -570,10 +571,10 @@ function compareView() {
         <div>
           <span class="heroEyebrow">${compareFocus ? h(compareFocus) : 'Total spending'} · ${multi.years[0]}${multi.years.length > 1 ? '–' + multi.years.at(-1) : ''}</span>
           <div class="compareHero">
-            <strong>${amount(latest)}</strong>
-            <span class="heroYear">${multi.years.at(-1)}</span>
-            ${spanDelta ? `<span class="heroDelta">${spanDelta} <span class="heroMuted">vs ${multi.years[0]}</span></span>` : ''}
+            <strong>${amount(barTotal)}</strong>
+            <span class="heroYear">${multi.years.length > 1 ? plural(multi.years.length, 'year') : multi.years[0]}</span>
             ${multi.years.length >= 2 ? `<span class="heroMuted">· Avg ${amount(avgVal, 0)}/yr</span>` : ''}
+            ${spanDelta ? `<span class="heroDelta"><span class="heroMuted">· ${multi.years[0]}→${multi.years.at(-1)}</span> ${spanDelta}</span>` : ''}
           </div>
         </div>
         <div class="actions">
