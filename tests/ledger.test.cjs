@@ -266,4 +266,37 @@ test('plan buckets, allocation gaps, and multi-scenario debt+investment projecti
     inflation: 2,
   });
   assert.ok(inflated.endNetWorth < inflated.nominalNetWorth);
+
+  // Full-horizon debtPayoff: zero debt, normal payoff, and stalled payment <= interest
+  assert.deepEqual(L.debtPayoff(0, 5, 300), { months: 0, interest: 0, stalls: false });
+  assert.equal(L.debtPayoff(10000, 6, 50).stalls, true); // 10000 * 0.06 / 12 = 50/mo interest
+  assert.equal(L.debtPayoff(10000, 6, 0).stalls, true);
+  const payoff = L.debtPayoff(12000, 5, 260);
+  assert.equal(payoff.stalls, false);
+  assert.equal(payoff.months, 52);
+  assert.ok(payoff.interest > 1300 && payoff.interest < 1400);
+
+  // 1Y quarterly granularity & exact nominal accounting identity
+  const oneYr = L.projectPlan({
+    portfolio: 10000,
+    reserve: 5000,
+    debt: 12000,
+    debtRate: 5,
+    cashRate: 2.5,
+    monthlyInvest: 800,
+    monthlyDebt: 260,
+    monthlyReserve: 200,
+    years: 1,
+    rate: 5,
+    inflation: 3,
+  });
+  assert.deepEqual(
+    oneYr.points.map((pt) => pt.month),
+    [0, 3, 6, 9, 12],
+  );
+  assert.equal(oneYr.debtFreeMonth, null); // not paid off within 1Y window
+  assert.equal(oneYr.fullPayoff.months, 52); // fullPayoff still reports true payoff
+  assert.ok(
+    Math.abs(oneYr.startNetWorth + oneYr.totalContributions + oneYr.nominalGrowth - oneYr.nominalNetWorth) < 1e-6,
+  );
 });

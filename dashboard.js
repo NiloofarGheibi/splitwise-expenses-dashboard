@@ -158,6 +158,7 @@ function defaultPlan() {
   };
 }
 let planState = defaultPlan();
+let showAllTrims = false;
 function loadPlan() {
   const base = defaultPlan();
   try {
@@ -1647,10 +1648,9 @@ function planMetrics() {
     .filter((c) => c.annual > 0)
     .sort((a, b) => b.annual - a.annual);
 
-  const trimCandidates = catStats
-    .filter((c) => c.bucket !== 'fixed' && !/^groceries$/i.test(c.category))
-    .slice(0, 4);
-  const freedMonthly = trimCandidates.reduce((sum, c) => {
+  const allTrimCandidates = catStats.filter((c) => c.bucket !== 'fixed' && !/^groceries$/i.test(c.category));
+  const trimCandidates = showAllTrims ? allTrimCandidates : allTrimCandidates.slice(0, 6);
+  const freedMonthly = allTrimCandidates.reduce((sum, c) => {
     const pct = Number(p.trims[c.category]) || 0;
     return sum + c.monthlyUsed * shareFactor * (pct / 100);
   }, 0);
@@ -1731,6 +1731,7 @@ function planMetrics() {
     totalMedianShare,
     essentialMonthlyTotal,
     catStats,
+    allTrimCandidates,
     trimCandidates,
     freedMonthly,
     subAnnual,
@@ -1811,7 +1812,7 @@ function buildAdvisorBrief(m) {
       cashYieldGrossPct: Number(p.cashRate) || 0,
       remainingDebtShare: Number(p.debt) || 0,
       debtInterestRatePct: Number(p.debtRate) || 0,
-      projectedDebtFreeMonths: m.projBase.debtFreeMonth,
+      projectedDebtFreeMonths: m.projBase.fullPayoff.months,
     },
     portfolioEUR: {
       totalInvested: Number(m.alloc.totalCurrent.toFixed(0)),
@@ -1884,41 +1885,117 @@ function updatePlanOutputs() {
       : '';
   }
 
-  // Section 2 stress test & 3-scenario projection chart
+  // Section 2 stress test & granular 3-scenario projection chart
   if ($('planStress')) {
-    const fmtPayoff = (mo) =>
-      mo === 0 ? 'Debt-free' : mo === null ? `>${m.horizon} yrs` : `${(mo / 12).toFixed(1)} yrs (${mo} mo)`;
+    const fullNow = m.projBase.fullPayoff;
+    const fullBefore = m.projNoFreedDebt.fullPayoff;
+    const fmtPayoff = (pf) =>
+      pf.stalls
+        ? 'Payment < interest'
+        : pf.months === 0
+          ? 'Debt-free'
+          : pf.months === null
+            ? '>50 yrs'
+            : `${(pf.months / 12).toFixed(1)} yrs (${pf.months} mo)`;
     const monthsSaved =
-      m.projNoFreedDebt.debtFreeMonth && m.projBase.debtFreeMonth
-        ? Math.max(0, m.projNoFreedDebt.debtFreeMonth - m.projBase.debtFreeMonth)
+      fullBefore.months && fullNow.months ? Math.max(0, fullBefore.months - fullNow.months) : 0;
+    const interestSaved =
+      fullBefore.interest != null && fullNow.interest != null
+        ? Math.max(0, fullBefore.interest - fullNow.interest)
         : 0;
-    const interestSaved = Math.max(0, m.projNoFreedDebt.interestPaid - m.projBase.interestPaid);
 
-    const W = 560,
-      H = 156,
-      padX = 12,
-      padY = 16;
+    const W = 580,
+      H = 186,
+      padL = 54,
+      padR = 16,
+      padT = 16,
+      padB = 26;
     const allPts = [...m.projWeak.points, ...m.projBase.points, ...m.projGrowth.points];
-    const minY = Math.min(0, ...allPts.map((pt) => pt.netWorth));
-    const maxY = Math.max(100, ...allPts.map((pt) => pt.netWorth));
+    const rawMin = Math.min(...allPts.map((pt) => pt.netWorth));
+    const rawMax = Math.max(100, ...allPts.map((pt) => pt.netWorth));
+    const minY = rawMin < 0 ? rawMin * 1.08 : Math.max(0, rawMin * 0.85);
+    const maxY = rawMax * 1.06;
     const spanY = Math.max(1, maxY - minY);
     const nPts = m.projBase.points.length;
-    const xOf = (i) => padX + (i * (W - padX * 2)) / Math.max(1, nPts - 1);
-    const yOf = (v) => padY + (1 - (v - minY) / spanY) * (H - padY * 2 - 14);
+    const xOf = (i) => padL + (i * (W - padL - padR)) / Math.max(1, nPts - 1);
+    const yOf = (v) => padT + (1 - (v - minY) / spanY) * (H - padT - padB);
     const poly = (pts) => pts.map((pt, i) => `${xOf(i).toFixed(1)},${yOf(pt.netWorth).toFixed(1)}`).join(' ');
+    const compactK = (v) =>
+      new Intl.NumberFormat('en-IE', {
+        style: 'currency',
+        currency: 'EUR',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }).format(v);
+    const yTicks = Array.from({ length: 4 }, (_, i) => {
+      const val = minY + (spanY * i) / 3;
+      const y = yOf(val).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#222228" stroke-dasharray="3 4" stroke-width="1" />
+        <text x="${padL - 8}" y="${(Number(y) + 3.5).toFixed(1)}" text-anchor="end" fill="#7c7c85" font-size="10">${compactK(val)}</text>`;
+    }).join('');
     const startYear = new Date().getFullYear();
-    const xLabels = [0, Math.floor((nPts - 1) / 2), nPts - 1]
-      .filter((v, i, a) => a.indexOf(v) === i)
+    const labelOfPoint = (pt, i) => {
+      if (i === 0) return 'Now';
+      if (m.horizon <= 1) return `M${pt.month}`;
+      return String(startYear + Math.round(pt.month / 12));
+    };
+    const xLabels = m.projBase.points
+      .map((pt, i) => {
+        if (m.horizon === 10 && i % 2 !== 0 && i !== nPts - 1) return '';
+        const anchor = i === 0 ? 'start' : i === nPts - 1 ? 'end' : 'middle';
+        return `<text x="${xOf(i).toFixed(1)}" y="${H - 4}" text-anchor="${anchor}" fill="#7c7c85" font-size="10.5">${labelOfPoint(pt, i)}</text>`;
+      })
+      .join('');
+    const baseDots = m.projBase.points
+      .map((pt, i) => {
+        const w = m.projWeak.points[i],
+          g = m.projGrowth.points[i];
+        return `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(pt.netWorth).toFixed(1)}" r="${i === nPts - 1 ? 4 : 3}" fill="#ffffff"><title>${labelOfPoint(pt, i)} · Base: ${eur(pt.netWorth)} (Portfolio ${eur(pt.portfolio)}, Reserve ${eur(pt.reserve)}, Debt ${eur(pt.debt)}) · Weak: ${eur(w.netWorth)} · Growth: ${eur(g.netWorth)}</title></circle>`;
+      })
+      .join('');
+    const debtFreeMarker =
+      m.projBase.debtFreeMonth && m.projBase.debtFreeMonth > 0 && m.projBase.debtFreeMonth < m.horizon * 12
+        ? (() => {
+            const x = padL + ((m.projBase.debtFreeMonth / (m.horizon * 12)) * (W - padL - padR));
+            const flip = x > W - 125;
+            return `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${H - padB}" stroke="#2dd475" stroke-dasharray="3 3" stroke-width="1" opacity="0.65" />
+              <text x="${(flip ? x - 5 : x + 5).toFixed(1)}" y="${padT + 10}" text-anchor="${flip ? 'end' : 'start'}" fill="#2dd475" font-size="9.5">Debt-free (M${m.projBase.debtFreeMonth})</text>`;
+          })()
+        : '';
+
+    const milestoneRows = m.projBase.points
       .map(
-        (i, idx, arr) =>
-          `<text x="${xOf(i).toFixed(1)}" y="${H - 2}" text-anchor="${idx === 0 ? 'start' : idx === arr.length - 1 ? 'end' : 'middle'}" fill="#7c7c85" font-size="10.5">${startYear + Math.round(m.projBase.points[i].month / 12)}</text>`,
+        (pt, i) => `<tr>
+        <td>${labelOfPoint(pt, i)}</td>
+        <td class="num">${eur(pt.portfolio)}</td>
+        <td class="num">${eur(pt.reserve)}</td>
+        <td class="num">${pt.debt > 0 ? '−' + eur(pt.debt) : '€0'}</td>
+        <td class="num"><strong>${eur(pt.netWorth)}</strong></td>
+        <td class="num">${eur(pt.nominalNetWorth)}</td>
+      </tr>`,
+      )
+      .join('');
+    const scenRows = [
+      ['Weak (1%/yr)', m.projWeak],
+      ['Base (5%/yr)', m.projBase],
+      ['Growth (7%/yr)', m.projGrowth],
+    ]
+      .map(
+        ([label, pr]) => `<tr>
+        <td><strong>${label}</strong></td>
+        <td class="num">${eur(pr.startNetWorth)}</td>
+        <td class="num">+${eur(pr.totalContributions)}</td>
+        <td class="num">${signedEur(pr.nominalGrowth)}</td>
+        <td class="num"><strong>${eur(pr.endNetWorth)}</strong></td>
+        <td class="num">${eur(pr.nominalNetWorth)}</td>
+      </tr>`,
       )
       .join('');
 
     $('planStress').innerHTML = `<div class="stressRow">
         <div class="stressCard"><span>Normal-month surplus</span><strong class="${m.normalSurplus >= 0 ? 'down' : 'up'}">${signedEur(m.normalSurplus)}/mo</strong><small>Income ${eur(m.netEur)} − spend ${eur(m.normalSpend)} − commitments ${eur(m.monthlyInvestTotal + m.monthlyDebtTotal + m.monthlyReserveEur)}</small></div>
         <div class="stressCard"><span>Low-month stress test</span><strong class="${m.lowSurplus >= 0 ? 'down' : 'up'}">${signedEur(m.lowSurplus)}/mo</strong><small>${m.lowSurplus < 0 ? 'Needs operating buffer or lower variable spend' : 'Plan still holds in low-income months'}</small></div>
-        <div class="stressCard"><span>Debt payoff (${p.debtRate}%)</span><strong>${fmtPayoff(m.projBase.debtFreeMonth)}</strong><small>${monthsSaved > 0 ? `${monthsSaved} mo faster · saves ${eur(interestSaved)} interest` : `${eur(m.monthlyDebtTotal)}/mo · ${eur(m.projBase.interestPaid)} interest over ${m.horizon}Y`}</small></div>
+        <div class="stressCard"><span>Debt payoff (${p.debtRate}%)</span><strong class="${fullNow.stalls ? 'up' : ''}">${fmtPayoff(fullNow)}</strong><small>${fullNow.stalls ? 'Increase monthly payment above monthly interest' : monthsSaved > 0 ? `${monthsSaved} mo faster · saves ${eur(interestSaved)} total interest` : fullNow.interest != null ? `${eur(m.monthlyDebtTotal)}/mo · ${eur(fullNow.interest)} total interest` : ''}</small></div>
       </div>
       <div class="line" style="margin-top:18px">
         <h3>${m.horizon}-year net wealth outlook ${m.inflation > 0 ? `(today's EUR, ${m.inflation}% inflation)` : '(nominal EUR)'}</h3>
@@ -1932,9 +2009,12 @@ function updatePlanOutputs() {
         </div>
       </div>
       <svg viewBox="0 0 ${W} ${H}" class="scenarioSvg" role="img" aria-label="Weak, base and growth net wealth scenarios">
+        ${yTicks}
+        ${debtFreeMarker}
         <polyline points="${poly(m.projWeak.points)}" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linejoin="round" />
         <polyline points="${poly(m.projGrowth.points)}" fill="none" stroke="#2dd475" stroke-width="1.8" stroke-linejoin="round" />
         <polyline points="${poly(m.projBase.points)}" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round" />
+        ${baseDots}
         ${xLabels}
       </svg>
       <div class="scenLegend">
@@ -1942,7 +2022,15 @@ function updatePlanOutputs() {
         <span class="legBase">Base 5%: ${eur(m.projBase.endNetWorth)}</span>
         <span class="legGrowth">Growth 7%: ${eur(m.projGrowth.endNetWorth)}</span>
       </div>
-      <p class="note">Net wealth = Portfolio + Cash reserve − Remaining debt. Once debt reaches €0, its monthly payment redirects to investments. Illustrative scenarios, not forecasts.</p>`;
+      <p class="note">Net wealth = Portfolio + Cash reserve − Remaining debt (unallocated monthly surplus is excluded). Once debt hits €0, its monthly payment redirects to investments. Hover points for details.</p>
+      <details class="etfBreakdown" open>
+        <summary>${m.horizon <= 1 ? 'Quarter-by-quarter' : 'Year-by-year'} breakdown (Base 5% · ${m.inflation > 0 ? "today's EUR" : 'nominal EUR'})</summary>
+        ${table(['Period', '#Portfolio', '#Cash reserve', '#Debt left', m.inflation > 0 ? '#Net wealth (real)' : '#Net wealth', '#Nominal'], milestoneRows)}
+      </details>
+      <details class="etfBreakdown">
+        <summary>Scenario comparison (Weak / Base / Growth)</summary>
+        ${table(['Scenario', '#Start', '#Contributions', '#Net growth', '#End (real)', '#End (nominal)'], scenRows)}
+      </details>`;
   }
 
   // Section 3 live allocation summary
@@ -2004,7 +2092,7 @@ function planView() {
           return `<div class="trimRow">
             <div class="trimInfo"><strong>${h(c.category)}</strong><span class="note">Your ${p.expenseShare}% share: ~${eur(shareMo)}/mo (${eur(c.annual * m.shareFactor)}/yr)</span></div>
             <div class="presets" role="group" aria-label="Trim ${h(c.category)}">
-              ${[0, 10, 20, 30]
+              ${[0, 5, 10, 15, 20, 30]
                 .map(
                   (pct) =>
                     `<button type="button" class="presetBtn${activePct === pct ? ' active' : ''}" data-plan-trim="${h(c.category)}" data-trim-pct="${pct}">${pct ? `-${pct}%` : 'Keep'}</button>`,
@@ -2013,7 +2101,10 @@ function planView() {
             </div>
           </div>`;
         })
-        .join('')
+        .join('') +
+      (m.allTrimCandidates.length > 6
+        ? `<button type="button" class="link" data-action="toggleMoreTrims">${showAllTrims ? 'Show top 6 categories' : `Show all ${m.allTrimCandidates.length} discretionary categories`}</button>`
+        : '')
     : '<p class="note">Import expenses to see category savings opportunities.</p>';
 
   const signalsHtml = `<div class="ideaGrid">
@@ -2681,6 +2772,10 @@ document.addEventListener('click', (event) => {
     case 'resetSystemPrompt':
       planState.systemPrompt = defaultAdvisorPrompt;
       savePlan();
+      planView();
+      break;
+    case 'toggleMoreTrims':
+      showAllTrims = !showAllTrims;
       planView();
       break;
   }

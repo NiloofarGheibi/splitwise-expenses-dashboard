@@ -433,6 +433,23 @@ const Ledger = (() => {
     }
     return { rows, totalCurrent, targetSum, monthlyContribution: contrib };
   }
+  function debtPayoff(debt, debtRate, monthlyDebt) {
+    let loan = Math.max(0, Number(debt) || 0);
+    if (loan === 0) return { months: 0, interest: 0, stalls: false };
+    const payAmt = Math.max(0, Number(monthlyDebt) || 0);
+    const rDebt = Math.max(0, Number(debtRate) || 0) / 100 / 12;
+    if (payAmt <= loan * rDebt) return { months: null, interest: null, stalls: true };
+    let months = 0,
+      interest = 0;
+    while (loan >= 0.01 && months < 600) {
+      const i = loan * rDebt;
+      interest += i;
+      const due = loan + i;
+      loan = Math.max(0, due - Math.min(due, payAmt));
+      months++;
+    }
+    return { months: loan < 0.01 ? months : null, interest, stalls: false };
+  }
   function projectPlan({
     portfolio = 0,
     reserve = 0,
@@ -447,17 +464,35 @@ const Ledger = (() => {
     inflation = 2,
   }) {
     const monthsTotal = Math.max(1, Math.round(years * 12));
+    const step = years <= 1 ? 3 : 12;
     const rInv = Math.pow(1 + rate / 100, 1 / 12) - 1;
-    const rCash = cashRate / 100 / 12;
-    const rDebt = debtRate / 100 / 12;
-    let inv = Math.max(0, portfolio),
-      cash = Math.max(0, reserve),
-      loan = Math.max(0, debt);
+    const rCash = Math.pow(1 + Math.max(0, cashRate) / 100, 1 / 12) - 1;
+    const rDebt = Math.max(0, debtRate) / 100 / 12;
+    const startPortfolio = Math.max(0, portfolio),
+      startReserve = Math.max(0, reserve),
+      startDebt = Math.max(0, debt);
+    let inv = startPortfolio,
+      cash = startReserve,
+      loan = startDebt;
     let contributed = 0,
+      reserveContributed = 0,
       debtPaid = 0,
       interestPaid = 0,
       debtFreeMonth = loan === 0 ? 0 : null;
-    const points = [{ month: 0, netWorth: inv + cash - loan, portfolio: inv, reserve: cash, debt: loan }];
+    const points = [
+      {
+        month: 0,
+        year: 0,
+        portfolio: inv,
+        reserve: cash,
+        debt: loan,
+        netWorth: inv + cash - loan,
+        nominalNetWorth: inv + cash - loan,
+        nominalPortfolio: inv,
+        nominalReserve: cash,
+        nominalDebt: loan,
+      },
+    ];
     for (let m = 1; m <= monthsTotal; m++) {
       let extraToInvest = 0;
       if (loan > 0) {
@@ -478,8 +513,10 @@ const Ledger = (() => {
       const invAdd = Math.max(0, monthlyInvest) + extraToInvest;
       inv = Math.max(0, inv * (1 + rInv) + invAdd);
       contributed += invAdd;
-      cash = Math.max(0, cash * (1 + rCash) + Math.max(0, monthlyReserve));
-      if (m % 12 === 0 || m === monthsTotal) {
+      const resAdd = Math.max(0, monthlyReserve);
+      cash = Math.max(0, cash * (1 + rCash) + resAdd);
+      reserveContributed += resAdd;
+      if (m % step === 0 || m === monthsTotal) {
         const deflator = Math.pow(1 + Math.max(0, inflation) / 100, m / 12);
         points.push({
           month: m,
@@ -489,21 +526,33 @@ const Ledger = (() => {
           debt: loan / deflator,
           netWorth: (inv + cash - loan) / deflator,
           nominalNetWorth: inv + cash - loan,
+          nominalPortfolio: inv,
+          nominalReserve: cash,
+          nominalDebt: loan,
         });
       }
     }
     const end = points.at(-1);
+    const startNetWorth = startPortfolio + startReserve - startDebt;
+    const totalContributions = contributed + reserveContributed + debtPaid;
+    const nominalGrowth = end.nominalNetWorth - startNetWorth - totalContributions;
     return {
       points,
+      startNetWorth,
       endPortfolio: end.portfolio,
       endReserve: end.reserve,
       endDebt: end.debt,
       endNetWorth: end.netWorth,
       nominalNetWorth: end.nominalNetWorth,
       contributed,
+      reserveContributed,
       debtPaid,
+      totalContributions,
+      principalReduced: startDebt - loan,
+      nominalGrowth,
       interestPaid,
       debtFreeMonth,
+      fullPayoff: debtPayoff(startDebt, debtRate, monthlyDebt),
     };
   }
   function sheet(rows) {
@@ -597,6 +646,7 @@ const Ledger = (() => {
     scenario,
     bucketOf,
     allocationPlan,
+    debtPayoff,
     projectPlan,
     parsePrices,
     sheet,
