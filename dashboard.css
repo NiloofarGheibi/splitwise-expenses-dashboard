@@ -1614,6 +1614,230 @@ tr.dropAfter td {
   margin-top: 14px;
   line-height: 1.5;
 }
+.planSplit {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.bucketCard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.bucketCard strong {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+}
+.bucketMeta {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.trimList {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.trimRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.trimInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.trimInfo strong {
+  font-size: 14.5px;
+  color: #ffffff;
+}
+.trimSummary {
+  margin-top: 14px;
+  padding: 13px 16px;
+  background: #141a16;
+  border: 1px solid #244532;
+  border-radius: 12px;
+}
+.trimSummary strong {
+  color: var(--fall);
+}
+.fxBar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 14px 0 16px;
+}
+.fxBar label {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.fxBar input,
+.fxBar select {
+  min-height: 36px;
+  padding: 6px 10px;
+}
+.planFormGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.planGroup {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.planGroup h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 660;
+  color: #ffffff;
+}
+.planGroup label {
+  font-size: 12.5px;
+  color: var(--muted);
+  gap: 4px;
+}
+.planGroup input {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.eurHint {
+  font-size: 11.5px;
+  color: #8e8e98;
+}
+.stressRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.stressCard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 15px;
+}
+.stressCard span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stressCard strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin-top: 2px;
+}
+.scenarioSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 14px;
+}
+.scenLegend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.scenLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.scenLegend span:before {
+  content: '';
+  display: inline-block;
+  width: 11px;
+  height: 3px;
+  border-radius: 2px;
+}
+.legGrowth:before {
+  background: var(--fall);
+}
+.legBase:before {
+  background: #ffffff;
+}
+.legWeak:before {
+  background: #60a5fa;
+}
+.allocTable input[type='text'],
+.allocTable input[type='number'] {
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: 13.5px;
+}
+.allocTable input[type='number'] {
+  width: 105px;
+  text-align: right;
+}
+.allocTable input.pctInput {
+  width: 72px;
+}
+.allocSplit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.allocPill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #000000;
+  font-size: 13.5px;
+  font-weight: 620;
+}
+.allocPill small {
+  display: inline;
+  font-size: 12px;
+  color: #52525b;
+}
+.promptDetails {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.promptDetails summary {
+  font-size: 13.5px;
+  color: #e4e4e8;
+}
 #modalBody .scroller {
   max-height: 300px;
 }
@@ -1621,7 +1845,10 @@ tr.dropAfter td {
   .grid,
   .insightCharts,
   .driverGrid,
-  .etfStats {
+  .etfStats,
+  .planSplit,
+  .planFormGrid,
+  .stressRow {
     grid-template-columns: 1fr;
     gap: 0;
   }
@@ -1630,7 +1857,10 @@ tr.dropAfter td {
     gap: 12px;
   }
   .driverGrid,
-  .etfStats {
+  .etfStats,
+  .planSplit,
+  .planFormGrid,
+  .stressRow {
     gap: 12px;
   }
   .insightKpis {

@@ -128,7 +128,7 @@ const previous = file(
     await page.waitForSelector('#sample', { state: 'hidden' });
     assert.match(await text('#review'), /Arts & crafts/);
     await page.setViewportSize({ width: 375, height: 840 });
-    for (const section of ['review', 'compare', 'ledger', 'invest', 'insights']) {
+    for (const section of ['review', 'compare', 'ledger', 'invest', 'insights', 'plan']) {
       await tab(section);
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

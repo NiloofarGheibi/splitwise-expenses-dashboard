@@ -216,3 +216,54 @@ test('historical quotes use next session and never apply the assumed rate retroa
   assert.throws(() => L.parsePrices('Date,Close,Currency\n2026-03-01,100,USD', 'EUR'), /currency/);
   assert.throws(() => L.scenario(items, { ...opts, today: '2026-01-01' }), /valuation date/);
 });
+test('plan buckets, allocation gaps, and multi-scenario debt+investment projections', () => {
+  assert.equal(L.bucketOf('Rent'), 'fixed');
+  assert.equal(L.bucketOf('Subscriptions'), 'fixed');
+  assert.equal(L.bucketOf('Dining'), 'flexible');
+  assert.equal(L.bucketOf('Travel'), 'irregular');
+
+  const alloc = L.allocationPlan(
+    [
+      { name: 'Global Equity', targetPct: 60, current: 5000, paused: false },
+      { name: 'Bonds', targetPct: 20, current: 1000, paused: false },
+      { name: 'Private', targetPct: 20, current: 4000, paused: true },
+    ],
+    1000,
+  );
+  assert.equal(alloc.totalCurrent, 10000);
+  assert.equal(alloc.targetSum, 100);
+  assert.equal(alloc.rows[2].monthly, 0);
+  assert.ok(alloc.rows[0].monthly > alloc.rows[1].monthly);
+  assert.ok(Math.abs(alloc.rows[0].monthly + alloc.rows[1].monthly - 1000) < 1e-6);
+
+  const proj = L.projectPlan({
+    portfolio: 10000,
+    reserve: 12000,
+    debt: 4800,
+    debtRate: 0,
+    cashRate: 0,
+    monthlyInvest: 500,
+    monthlyDebt: 400,
+    monthlyReserve: 200,
+    years: 2,
+    rate: 0,
+    inflation: 0,
+  });
+  assert.equal(proj.debtFreeMonth, 12);
+  assert.equal(proj.endDebt, 0);
+  // Year 1: 500/mo -> +6000; Year 2: 500+400 redirected -> +10800; total = 26800
+  assert.equal(Math.round(proj.endPortfolio), 26800);
+  assert.equal(Math.round(proj.endReserve), 16800);
+  assert.equal(Math.round(proj.endNetWorth), 43600);
+
+  const inflated = L.projectPlan({
+    portfolio: 10000,
+    reserve: 0,
+    debt: 0,
+    monthlyInvest: 0,
+    years: 5,
+    rate: 5,
+    inflation: 2,
+  });
+  assert.ok(inflated.endNetWorth < inflated.nominalNetWorth);
+});

@@ -395,6 +395,117 @@ const Ledger = (() => {
     const realFuture = future / Math.pow(1 + inflation / 100, horizon);
     return { end, paid, value, gain: value - paid, future, realFuture, entries };
   }
+  function bucketOf(category) {
+    const c = lower(category || '');
+    if (/^(rent|mortgage|home|utilities|insurance|tax|health|tv\/phone\/internet|subscriptions|bus\/train)$/.test(c))
+      return 'fixed';
+    if (/^(travel|car|maintenance|toll|cash|general|other|uncategorized|parking)$/.test(c)) return 'irregular';
+    return 'flexible';
+  }
+  function allocationPlan(buckets, monthlyContribution) {
+    const clean = buckets.map((b) => ({
+      name: String(b.name || '').trim() || 'Untitled',
+      targetPct: Math.max(0, Number(b.targetPct) || 0),
+      current: Math.max(0, Number(b.current) || 0),
+      paused: Boolean(b.paused),
+    }));
+    const targetSum = clean.reduce((s, b) => s + b.targetPct, 0);
+    const totalCurrent = clean.reduce((s, b) => s + b.current, 0);
+    const contrib = Math.max(0, Number(monthlyContribution) || 0);
+    const projectedTotal = totalCurrent + contrib;
+    const rows = clean.map((b) => {
+      const currentPct = totalCurrent > 0 ? (b.current * 100) / totalCurrent : 0;
+      const targetAtCurrent = targetSum > 0 ? (totalCurrent * b.targetPct) / targetSum : 0;
+      const targetAtNext = targetSum > 0 ? (projectedTotal * b.targetPct) / targetSum : 0;
+      const gap = targetAtCurrent - b.current;
+      const need = b.paused ? 0 : Math.max(0, targetAtNext - b.current);
+      return { ...b, currentPct, gap, need, monthly: 0 };
+    });
+    const active = rows.filter((r) => !r.paused && r.targetPct > 0);
+    const totalNeed = active.reduce((s, r) => s + r.need, 0);
+    if (contrib > 0 && active.length) {
+      if (totalNeed > 0) {
+        for (const r of active) r.monthly = (contrib * r.need) / totalNeed;
+      } else {
+        const activeTarget = active.reduce((s, r) => s + r.targetPct, 0);
+        for (const r of active) r.monthly = activeTarget > 0 ? (contrib * r.targetPct) / activeTarget : 0;
+      }
+    }
+    return { rows, totalCurrent, targetSum, monthlyContribution: contrib };
+  }
+  function projectPlan({
+    portfolio = 0,
+    reserve = 0,
+    debt = 0,
+    debtRate = 0,
+    cashRate = 0,
+    monthlyInvest = 0,
+    monthlyDebt = 0,
+    monthlyReserve = 0,
+    years = 5,
+    rate = 5,
+    inflation = 2,
+  }) {
+    const monthsTotal = Math.max(1, Math.round(years * 12));
+    const rInv = Math.pow(1 + rate / 100, 1 / 12) - 1;
+    const rCash = cashRate / 100 / 12;
+    const rDebt = debtRate / 100 / 12;
+    let inv = Math.max(0, portfolio),
+      cash = Math.max(0, reserve),
+      loan = Math.max(0, debt);
+    let contributed = 0,
+      debtPaid = 0,
+      interestPaid = 0,
+      debtFreeMonth = loan === 0 ? 0 : null;
+    const points = [{ month: 0, netWorth: inv + cash - loan, portfolio: inv, reserve: cash, debt: loan }];
+    for (let m = 1; m <= monthsTotal; m++) {
+      let extraToInvest = 0;
+      if (loan > 0) {
+        const interest = loan * rDebt;
+        interestPaid += interest;
+        const due = loan + interest;
+        const pay = Math.min(due, Math.max(0, monthlyDebt));
+        loan = Math.max(0, due - pay);
+        debtPaid += pay;
+        extraToInvest = Math.max(0, monthlyDebt - pay);
+        if (loan < 0.01) {
+          loan = 0;
+          if (debtFreeMonth === null) debtFreeMonth = m;
+        }
+      } else {
+        extraToInvest = Math.max(0, monthlyDebt);
+      }
+      const invAdd = Math.max(0, monthlyInvest) + extraToInvest;
+      inv = Math.max(0, inv * (1 + rInv) + invAdd);
+      contributed += invAdd;
+      cash = Math.max(0, cash * (1 + rCash) + Math.max(0, monthlyReserve));
+      if (m % 12 === 0 || m === monthsTotal) {
+        const deflator = Math.pow(1 + Math.max(0, inflation) / 100, m / 12);
+        points.push({
+          month: m,
+          year: m / 12,
+          portfolio: inv / deflator,
+          reserve: cash / deflator,
+          debt: loan / deflator,
+          netWorth: (inv + cash - loan) / deflator,
+          nominalNetWorth: inv + cash - loan,
+        });
+      }
+    }
+    const end = points.at(-1);
+    return {
+      points,
+      endPortfolio: end.portfolio,
+      endReserve: end.reserve,
+      endDebt: end.debt,
+      endNetWorth: end.netWorth,
+      nominalNetWorth: end.nominalNetWorth,
+      contributed,
+      debtPaid,
+      interestPaid,
+      debtFreeMonth,
+    };
+  }
   function sheet(rows) {
     const people = unique(rows.flatMap((r) => r.amounts.map(([name]) => name)));
     return [
@@ -484,6 +595,9 @@ const Ledger = (() => {
     compare,
     compareYears,
     scenario,
+    bucketOf,
+    allocationPlan,
+    projectPlan,
     parsePrices,
     sheet,
     toCSV,

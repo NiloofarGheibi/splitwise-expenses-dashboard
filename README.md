@@ -16,6 +16,7 @@ No build step, no external scripts, no cloud uploads. Try the **[live demo](http
 - **Multi-year Compare tab**: Compare 2, 3, 4, or more years side by side with `3Y · 4Y · 5Y · All` presets, cumulative total and dashed yearly average line, category spotlighting, inline trend sparklines, optional YoY % deltas, and **Match months** for partial years.
 - **Visual Insights & AI Agent Prompt Studio**: Monthly pace line chart, category spending mix donut, YoY category movers, repeated-spend signals, and a one-click copy-pastable prompt builder (**Habit coach**, **Spending audit**, **Budget plan**, **Multi-year**) that strips descriptions, participant names, and filenames before sharing with ChatGPT, Claude, or any AI agent.
 - **ETF what-if (with inflation adjustment)**: Pick categories or individual expenses at the top, choose what `% of each bill` to invest (50% models your half of shared bills), set expected annual return, **inflation rate** (shows both today's purchasing power and nominal value), and holding horizon — or upload daily accumulating ETF prices (e.g. VWCE in EUR).
+- **Wealth & savings Plan tab**: Connects your actual median Splitwise spending to a private, browser-local personal finance plan (all reconciled in EUR with optional custom income currency & FX rate): Conscious Spending split (Fixed / Flexible / Irregular) with interactive savings trims, Cash Flow & low-month stress test, Emergency Reserve coverage, Invest-alongside-Debt 3-scenario projections, Portfolio target allocation & monthly contribution guide, and a Living AI Financial Advisor brief combining your private local system prompt with live anonymized expense facts.
 - **Clean yearly CSV & JSON exports**: Download one CSV per calendar year with both `Original category` and `Corrected category` columns (ready for **File → Import** in Google Sheets or Excel), plus full JSON backup and restore.
 
 ## Screenshots
@@ -24,9 +25,13 @@ No build step, no external scripts, no cloud uploads. Try the **[live demo](http
 | --- | --- |
 | ![Compare years](docs/screenshots/compare.png) | ![Spending insights](docs/screenshots/insights.png) |
 
-| ETF what-if (inflation-adjusted) | Transactions & bulk categorization |
+| ETF what-if (inflation-adjusted) | Wealth & savings Plan |
 | --- | --- |
-| ![ETF what-if](docs/screenshots/etf.png) | ![Transactions](docs/screenshots/transactions.png) |
+| ![ETF what-if](docs/screenshots/etf.png) | ![Wealth & savings plan](docs/screenshots/plan.png) |
+
+| Transactions & bulk categorization |
+| --- |
+| ![Transactions](docs/screenshots/transactions.png) |
 
 *(All screenshots show the built-in fictional sample dataset — no real personal or financial data is included in this repository.)*
 
