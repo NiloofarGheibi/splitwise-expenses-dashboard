@@ -176,6 +176,11 @@ const Ledger = (() => {
     ) {
       return finish('Subscriptions');
     }
+    if (
+      /(?<![\p{L}\p{N}])(schufa|shufa|immoscout(?:24)?|immobilien\s*scout|hause?geld)(?![\p{L}\p{N}])/iu.test(desc)
+    ) {
+      return finish('Home');
+    }
     const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
     const household = /^household\s*supplies$/i.test(current.trim());
     const transport = /transport|\bcar\b/i.test(row.original);
