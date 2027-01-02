@@ -169,11 +169,18 @@ const Ledger = (() => {
     if (/hotel|plane|flight/i.test(row.original)) return finish('Travel');
     if (/^dining out$/i.test(current.trim())) return finish('Dining');
     if (/^(gas\/fuel|gas|fuel)$/i.test(current.trim())) return finish('Car');
+    if (
+      /(?<![\p{L}\p{N}])((?:amex|american\s*express)\s*(?:monthly|annual|yearly|card|gold|platinum|green)?\s*(?:fees?|gebühr|gebuehr|jahresgebühr|jahresgebuehr|membership)|(?:amex|american\s*express)\s+(?:monthly|annual|yearly)|splitwise\s*pro|1\s*year\s*card\s*discount|bahncard|spotify|apple\s*(?:music|one)|youtube\s*premium|amazon\s*prime|audible|icloud|google\s*one|dropbox|onedrive|1password|bitwarden|chatgpt|openai|claude|notion|adobe|(?:microsoft|office)\s*365|patreon|substack|linkedin\s*premium)(?![\p{L}\p{N}])/iu.test(
+        desc,
+      )
+    ) {
+      return finish('Subscriptions');
+    }
     const generic = /\b(other|general|uncategorized)\b|^$/i.test(row.original);
+    const household = /^household\s*supplies$/i.test(current.trim());
     const transport = /transport|\bcar\b/i.test(row.original);
     const media = /entertainment|tv\/phone\/internet/i.test(row.original);
-    const subScope = generic || media || /\b(services|utilities|life)\b/i.test(row.original);
-    if (subScope || transport) {
+    if (generic || household || transport || media) {
       const rules = [
         [
           /(?<![\p{L}\p{N}])(netflix|disney\+?|apple\s*tv\+?|paramount\+?|prime\s*video|hbo|wow|sky|dazn|crunchyroll|mubi|joyn|rtl\+)(?![\p{L}\p{N}])/iu,
@@ -181,19 +188,14 @@ const Ledger = (() => {
           generic || media,
         ],
         [
-          /(?<![\p{L}\p{N}])((?:amex|american\s*express)\s*(?:monthly|annual|yearly|card|gold|platinum|green)?\s*(?:fees?|gebühr|gebuehr|jahresgebühr|jahresgebuehr|membership)|spotify|apple\s*(?:music|one)|youtube\s*premium|amazon\s*prime|audible|icloud|google\s*one|dropbox|onedrive|1password|bitwarden|chatgpt|openai|claude|notion|adobe|(?:microsoft|office)\s*365|patreon|substack|linkedin\s*premium)(?![\p{L}\p{N}])/iu,
-          'Subscriptions',
-          subScope,
-        ],
-        [
           /(?<![\p{L}\p{N}])(telekom|vodafone|congstar|o2|1&1|gez|rundfunk)(?![\p{L}\p{N}])/iu,
           'TV/Phone/Internet',
           generic,
         ],
         [
-          /(?<![\p{L}\p{N}])(flink|rewe|edeka|aldi|lidl|kaufland|penny|netto|alnatura|bio\s*company|denns|nahkauf|picnic|knuspr|tegut|dm|rossmann)(?![\p{L}\p{N}])/iu,
+          /(?<![\p{L}\p{N}])(flink|rewe|edeka|aldi|lidl|kaufland|penny|netto|alnatura|bio\s*company|denns|nahkauf|picnic|knuspr|tegut|dm|rossmann|tampons?|soap|seife|xmas\s*tree|christmas\s*tree|weihnachtsbaum)(?![\p{L}\p{N}])/iu,
           'Groceries',
-          generic,
+          generic || household,
         ],
         [
           /(?<![\p{L}\p{N}])(restaurant|lieferando|wolt|u[e]?ber\s*eats|über\s*eats|bolt\s*food|caf[eé]|coffee|kaffee|bäckerei|baeckerei|bakery|pizza|sushi|döner|doener|bistro|starbucks|pub|kneipe)(?![\p{L}\p{N}])/iu,
@@ -234,6 +236,7 @@ const Ledger = (() => {
       const match = rules.find(([regex, , enabled]) => enabled && regex.test(desc))?.[1] || '';
       if (match) return finish(match);
     }
+    if (household) return finish('Home');
     const otherParent = /^(.+?)\s*-\s*other$/i.exec(current.trim());
     if (otherParent) {
       const parent = otherParent[1].trim();
